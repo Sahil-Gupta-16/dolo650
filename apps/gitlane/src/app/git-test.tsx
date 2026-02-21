@@ -10,7 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
 import { clone, add, commit, push } from '@repo/gitlib';
 
-const REPO_NAME = 'basic-nextjs-app';
+const REPO_NAME = 'new';
 const REPO_URL = 'https://github.com/vinayakyadav2709/basic-nextjs-app.git';
 
 type LogEntry = { id: number; text: string; error?: boolean };
