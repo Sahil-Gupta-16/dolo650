@@ -1,0 +1,5 @@
+[install]
+# Use the workspace protocol for linking local packages
+auto = "force"
+# Use the hoisted linker to resolve the 60s install bottleneck
+linker = "hoisted"

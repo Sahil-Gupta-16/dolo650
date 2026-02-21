@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "strict": true
+  },
+  "references": [
+    { "path": "packages/typescript-config" },
+    { "path": "packages/p2p" },
+    { "path": "packages/myTypes" }
+  ]
+}
