@@ -3,7 +3,7 @@
  *
  * P2P test screen — two modes:
  *   HOST   → creates in-memory git repo, starts TCP server, shows URL + QR
- *   CLIENT → opens camera, scans QR, shows the parsed URL
+ *   CLIENT → opens camera, scans QR, clone/pull/push from host
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -12,12 +12,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import * as git from 'isomorphic-git';
 import { startHosting, useScanSession, HostResult } from '@repo/p2p';
+import { clone, pull, push, add, commit, status, log } from '@repo/gitlib';
 
 // ─── Tiny in-memory FS ────────────────────────────────────────────────────────
 
@@ -203,6 +205,18 @@ function HostScreen({ onBack }: { onBack: () => void }) {
 function ClientScreen({ onBack }: { onBack: () => void }) {
   const { Scanner, result } = useScanSession();
   const [scanResult, setScanResult] = useState<{ success: boolean; url?: string; error?: string } | null>(null);
+  const [cloned, setCloned] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [editText, setEditText] = useState('');
+  
+  const fsRef = useRef<ReturnType<typeof makeMemFS> | null>(null);
+  const dirRef = useRef<string>('/client-repo');
+
+  const logMsg = (msg: string) => {
+    console.log('[ClientTest]', msg);
+    setLogs(prev => [...prev, msg]);
+  };
 
   useEffect(() => {
     result.then(r => {
@@ -211,7 +225,93 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
     });
   }, [result]);
 
-  // After scan is done, show result
+  const doClone = async () => {
+    if (!scanResult?.url) return;
+    setBusy(true);
+    setLogs([]);
+    try {
+      const fs = makeMemFS();
+      fsRef.current = fs;
+      const dir = dirRef.current;
+      
+      await fs.promises.mkdir('/');
+      await fs.promises.mkdir(dir);
+      
+      logMsg(`Cloning from ${scanResult.url}...`);
+      await clone({ fs, dir, url: scanResult.url });
+      logMsg('✅ Clone complete');
+      
+      // Read the README to show in editor
+      try {
+        const content = await fs.promises.readFile(`${dir}/README.md`, 'utf8');
+        setEditText(content);
+      } catch {
+        setEditText('# New File\n');
+      }
+      
+      setCloned(true);
+    } catch (e: any) {
+      logMsg(`❌ Clone failed: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doPull = async () => {
+    if (!fsRef.current) return;
+    setBusy(true);
+    try {
+      logMsg('Pulling changes...');
+      await pull({
+        fs: fsRef.current,
+        dir: dirRef.current,
+        author: { name: 'GitLane', email: 'test@gitlane.local' },
+      });
+      logMsg('✅ Pull complete');
+      
+      // Refresh editor content
+      try {
+        const content = await fsRef.current.promises.readFile(`${dirRef.current}/README.md`, 'utf8');
+        setEditText(content);
+      } catch {}
+    } catch (e: any) {
+      logMsg(`❌ Pull failed: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doPush = async () => {
+    if (!fsRef.current) return;
+    setBusy(true);
+    try {
+      // Save current edit
+      await fsRef.current.promises.writeFile(`${dirRef.current}/README.md`, editText);
+      logMsg('Saved changes');
+      
+      // Add and commit
+      await add({ fs: fsRef.current, dir: dirRef.current });
+      logMsg('Staged changes');
+      
+      const sha = await commit({
+        fs: fsRef.current,
+        dir: dirRef.current,
+        message: 'Update from GitLane client',
+        author: { name: 'GitLane', email: 'test@gitlane.local' },
+      });
+      logMsg(`Committed: ${sha.slice(0, 8)}`);
+      
+      // Push
+      await push({ fs: fsRef.current, dir: dirRef.current, branch: 'main' });
+      logMsg('✅ Push complete');
+    } catch (e: any) {
+      logMsg(`❌ Push failed: ${e?.message ?? e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // After scan is done, show result with actions
   if (scanResult) {
     return (
       <View style={s.screen}>
@@ -221,25 +321,55 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
           </TouchableOpacity>
           <Text style={s.headerTitle}>Client</Text>
         </View>
-        <View style={s.resultCard}>
-          {scanResult.success ? (
-            <>
-              <Text style={s.resultIcon}>✅</Text>
-              <Text style={s.resultLabel}>Connected to host</Text>
-              <Text selectable style={s.resultUrl}>{scanResult.url}</Text>
-              <Text style={s.resultHint}>You can now clone or pull from this URL using isomorphic-git.</Text>
-            </>
-          ) : (
-            <>
-              <Text style={s.resultIcon}>❌</Text>
-              <Text style={s.resultLabel}>Scan failed</Text>
-              <Text style={s.resultError}>{scanResult.error}</Text>
-            </>
-          )}
-          <TouchableOpacity style={s.roleBtn} onPress={onBack}>
-            <Text style={[s.roleName, { fontSize: 15 }]}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
+        
+        {scanResult.success ? (
+          <View style={s.clientContent}>
+            <Text style={s.resultLabel}>Connected to:</Text>
+            <Text selectable style={s.resultUrl}>{scanResult.url}</Text>
+            
+            {!cloned ? (
+              <TouchableOpacity style={[s.actionBtn, s.cloneBtn]} onPress={doClone} disabled={busy}>
+                <Text style={s.actionBtnText}>⬇️ Clone</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <View style={s.buttonRow}>
+                  <TouchableOpacity style={[s.actionBtn, s.pullBtn]} onPress={doPull} disabled={busy}>
+                    <Text style={s.actionBtnText}>🔄 Pull</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[s.actionBtn, s.pushBtn]} onPress={doPush} disabled={busy}>
+                    <Text style={s.actionBtnText}>⬆️ Push</Text>
+                  </TouchableOpacity>
+                </View>
+                
+                <Text style={s.editorLabel}>README.md</Text>
+                <TextInput
+                  style={s.editor}
+                  value={editText}
+                  onChangeText={setEditText}
+                  multiline
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </>
+            )}
+            
+            <ScrollView style={s.logBox} contentContainerStyle={{ paddingBottom: 8 }}>
+              {logs.map((l, i) => <Text key={i} style={s.logLine}>{l}</Text>)}
+            </ScrollView>
+            
+            {busy && <ActivityIndicator color="#00ff99" style={{ marginTop: 8 }} />}
+          </View>
+        ) : (
+          <View style={s.resultCard}>
+            <Text style={s.resultIcon}>❌</Text>
+            <Text style={s.resultLabel}>Scan failed</Text>
+            <Text style={s.resultError}>{scanResult.error}</Text>
+            <TouchableOpacity style={s.roleBtn} onPress={onBack}>
+              <Text style={[s.roleName, { fontSize: 15 }]}>Go Back</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     );
   }
@@ -248,7 +378,6 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
   return (
     <View style={StyleSheet.absoluteFillObject}>
       <Scanner />
-      {/* Small back button on top of camera */}
       <TouchableOpacity style={s.scanBack} onPress={onBack}>
         <Text style={s.back}>← Back</Text>
       </TouchableOpacity>
@@ -300,5 +429,23 @@ const s = StyleSheet.create({
   scanBack: {
     position: 'absolute', top: 52, left: 16, backgroundColor: 'rgba(0,0,0,0.6)',
     borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8
+  },
+  
+  // Client actions
+  clientContent: { flex: 1, padding: 16 },
+  buttonRow: { flexDirection: 'row', gap: 12, marginBottom: 16 },
+  actionBtn: {
+    flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center',
+    borderWidth: 1,
+  },
+  cloneBtn: { backgroundColor: '#1e40af', borderColor: '#3b82f6' },
+  pullBtn: { backgroundColor: '#065f46', borderColor: '#10b981' },
+  pushBtn: { backgroundColor: '#7c2d12', borderColor: '#f97316' },
+  actionBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  editorLabel: { color: '#888', fontSize: 12, marginBottom: 6, marginTop: 8 },
+  editor: {
+    flex: 1, backgroundColor: '#111', borderRadius: 8, padding: 12,
+    color: '#00ff99', fontFamily: 'monospace', fontSize: 13,
+    borderWidth: 1, borderColor: '#333', minHeight: 150,
   },
 });
