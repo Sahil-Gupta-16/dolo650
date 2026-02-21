@@ -237,18 +237,10 @@ export async function push({ fs, dir, remote, branch, onAuth }: PushParams) {
   });
 }
 
-<<<<<<< HEAD
-export async function log(args: LogParams) {
-  return git.log(args);
-}
-
-export async function statusMatrix(args: StatusMatrixParams) {
-  return git.statusMatrix(args);
-}
-
 export async function remove({ fs, dir, filepath }: { fs: FS; dir: string; filepath: string }) {
   return git.remove({ fs, dir, filepath });
-=======
+}
+
 export async function statusMatrix({ fs, dir, filter }: StatusMatrixParams) {
   return git.statusMatrix({ fs, dir, filter });
 }
@@ -422,5 +414,4 @@ export async function diff({
   });
 
   return results;
->>>>>>> a45f284751488aa3ef804cfc45bf79f07659c924
 }
