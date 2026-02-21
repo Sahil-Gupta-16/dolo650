@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 
-export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: { repo: any, filePath: string, onBack: () => void }) {
+export default function CodeEditor({ repo, filePath: initialFilePath, currentPath, onBack }: { repo: any, filePath: string, currentPath?: string, onBack: () => void }) {
   const [filePath, setFilePath] = useState(initialFilePath);
   const [content, setContent] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -18,6 +18,14 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
   useEffect(() => {
     let isMounted = true;
     const loadContent = async () => {
+      if (!filePath) {
+        if (isMounted) {
+          setContent('');
+          setLoading(false);
+          setTimeout(() => startRename(), 200);
+        }
+        return;
+      }
       try {
         const text = await repo.fs.readFile(repo.dir + '/' + filePath, 'utf8');
         if (isMounted) {
@@ -25,7 +33,7 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
         }
       } catch (e) {
         if (isMounted) {
-          setContent('// Start writing code here...');
+          setContent('');
         }
       } finally {
         if (isMounted) {
@@ -38,6 +46,10 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
   }, [repo, filePath]);
 
   const handleSave = async () => {
+    if (!filePath) {
+      startRename();
+      return;
+    }
     setSaving(true);
     try {
       await repo.fs.writeFile(repo.dir + '/' + filePath, content, 'utf8');
@@ -50,7 +62,7 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
   };
 
   const startRename = () => {
-    setEditFileName(filePath.split('/').pop() || '');
+    setEditFileName(filePath ? filePath.split('/').pop() || '' : '');
     setIsRenaming(true);
     setTimeout(() => renameInputRef.current?.focus(), 100);
   };
@@ -63,8 +75,8 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
     
     setSaving(true);
     try {
-      const parts = filePath.split('/');
-      parts.pop();
+      const parts = filePath ? filePath.split('/') : (currentPath ? currentPath.split('/') : []);
+      if (filePath) parts.pop();
       const newPath = parts.length > 0 ? `${parts.join('/')}/${editFileName}` : editFileName;
       
       // If we are actually changing the name and the old file exists, rename it.
@@ -110,7 +122,7 @@ export default function CodeEditor({ repo, filePath: initialFilePath, onBack }: 
             />
           ) : (
             <TouchableOpacity onPress={startRename} style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={styles.fileName}>{filePath.split('/').pop()}</Text>
+              <Text style={styles.fileName}>{filePath ? filePath.split('/').pop() : 'Untitled'}</Text>
               <MaterialCommunityIcons name="pencil-outline" size={14} color={Palette.textSecondary} style={{ marginLeft: 6 }} />
             </TouchableOpacity>
           )}

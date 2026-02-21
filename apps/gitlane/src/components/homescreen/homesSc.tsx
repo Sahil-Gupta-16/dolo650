@@ -1,12 +1,35 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
-import { clone, add, commit, push } from '@repo/gitlib';
+import { clone, add, commit, push, init, branchCurrent, statusMatrix, log } from '@repo/gitlib';
+
+function timeAgo(date: Date) {
+  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
+  
+  if (seconds < 60) return "Just now";
+  
+  let interval = seconds / 31536000;
+  if (interval > 1) return Math.floor(interval) + " year" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
+  
+  interval = seconds / 2592000;
+  if (interval > 1) return Math.floor(interval) + " month" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
+  
+  interval = seconds / 86400;
+  if (interval > 1) return Math.floor(interval) + " day" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
+  
+  interval = seconds / 3600;
+  if (interval > 1) return Math.floor(interval) + " hour" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
+  
+  interval = seconds / 60;
+  if (interval > 1) return Math.floor(interval) + " minute" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
+  
+  return Math.floor(seconds) + " seconds ago";
+}
 
 import NewRepo from '../features/NewRepo';
 import P2PSharing from '../features/p2psharig';
@@ -16,25 +39,70 @@ import FolderScreen from '../folderstruct/folderscreen';
 export default function GitLaneHome() {
   const insets = useSafeAreaInsets();
   const [isFabOpen, setIsFabOpen] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [repos, setRepos] = useState<any[]>([]);
   const [activeModal, setActiveModal] = useState<'p2p' | 'clone' | 'new' | null>(null);
   const [selectedRepo, setSelectedRepo] = useState<any>(null);
 
-  const loadRepos = useCallback(() => {
+  const loadRepos = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setIsRefreshing(true);
     try {
       const dirNames = listRepos();
-      const loadedRepos = dirNames.map((name, index) => ({
-        id: String(index),
-        name: name,
-        branch: "main",
-        status: "clean",
-        lastCommit: "Just now",
-        path: `users/gitlane/${name}`,
-        color: '#58a6ff'
-      }));
+      const loadedRepos = await Promise.all(
+        dirNames.map(async (name, index) => {
+          let branch = "main";
+          let lastCommit = "No commits yet";
+          let isClean = true;
+          
+          try {
+            const repoData = getRepo(name);
+            
+            // Branch
+            const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
+            if (current) branch = current;
+            
+            // Commits
+            try {
+              const history = await log({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
+              if (history && history.length > 0) {
+                lastCommit = timeAgo(new Date(history[0].commit.author.timestamp * 1000));
+              }
+            } catch (e) {
+              // Ignore git log errors for new/empty repos
+            }
+            
+            // Status (Clean/Modified)
+            try {
+              const matrix = await statusMatrix({ fs: repoData.fs, dir: repoData.dir });
+              isClean = !matrix.some((row) => {
+                const head = row[1], workdir = row[2], stage = row[3];
+                return head !== workdir || head !== stage;
+              });
+            } catch (e) {
+              // statusMatrix might throw if no commits
+              isClean = true; 
+            }
+            
+          } catch (repoErr) {
+             console.error(`Error loading state for ${name}`, repoErr);
+          }
+
+          return {
+            id: String(index),
+            name: name,
+            branch: branch,
+            status: isClean ? "clean" : "modified",
+            lastCommit: lastCommit,
+            path: `users/gitlane/${name}`,
+            color: '#58a6ff'
+          };
+        })
+      );
       setRepos(loadedRepos);
     } catch (e) {
       console.error("Failed to load repos", e);
+    } finally {
+      if (isRefresh) setIsRefreshing(false);
     }
   }, []);
 
@@ -44,10 +112,12 @@ export default function GitLaneHome() {
 
   const handleCreateRepo = async (name: string) => {
     try {
-      createRepo(name);
-      loadRepos();
+      const repo = createRepo(name);
+      await init({ fs: repo.fs, dir: repo.dir, defaultBranch: 'main' });
+      await loadRepos();
     } catch (e) {
       console.error(e);
+      Alert.alert("Error Initialization", "Failed to init empty repository.");
     }
   };
 
@@ -67,7 +137,6 @@ export default function GitLaneHome() {
   const handleCommitRepo = async (repoName: string, message: string) => {
     try {
       const repo = getRepo(repoName);
-      await add({ fs: repo.fs, dir: repo.dir });
       await commit({
         fs: repo.fs,
         dir: repo.dir,
@@ -80,16 +149,20 @@ export default function GitLaneHome() {
     }
   };
 
-  const handlePushRepo = async (repoName: string) => {
+  const handlePushRepo = async (repoName: string, branchName: string) => {
     try {
+      Alert.alert('Pushing...', `Pushing branch '${branchName}' to remote.`);
       const repo = getRepo(repoName);
       await push({
         fs: repo.fs,
         dir: repo.dir,
+        branch: branchName,
         onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
       });
-    } catch (e) {
+      Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
+    } catch (e: any) {
       console.error(e);
+      Alert.alert('Push Failed', e.message);
     }
   };
 
@@ -117,7 +190,7 @@ export default function GitLaneHome() {
         repo={selectedRepo} 
         onBack={() => setSelectedRepo(null)}
         onCommit={(msg: string) => handleCommitRepo(selectedRepo.name, msg)}
-        onPush={() => handlePushRepo(selectedRepo.name)}
+        onPush={(branchName: string) => handlePushRepo(selectedRepo.name, branchName)}
         onDelete={() => handleDeleteRepo(selectedRepo.name)}
       />
     );
@@ -128,16 +201,26 @@ export default function GitLaneHome() {
       <ScrollView 
         contentContainerStyle={[
           styles.scrollContent, 
-          { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 100, paddingHorizontal: 20 }
+          { paddingTop: 12, paddingBottom: insets.bottom + 100, paddingHorizontal: 20 }
         ]} 
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl 
+            refreshing={isRefreshing} 
+            onRefresh={() => loadRepos(true)} 
+            tintColor={Palette.textSecondary} 
+            colors={[Palette.primary]} 
+          />
+        }
       >
-        {/* 1. Header [cite: 144] */}
+        {/* 1. Header */}
         <Animated.View entering={FadeInDown.duration(600)} style={styles.header}>
           <Text style={styles.title}>GitLane</Text>
-          <TouchableOpacity style={styles.profileCircle}>
-            <MaterialCommunityIcons name="account-circle-outline" size={26} color={Palette.textSecondary} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TouchableOpacity style={styles.headerIconBtn}>
+              <MaterialCommunityIcons name="account-circle-outline" size={26} color={Palette.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </Animated.View>
 
         {/* 2. P2P Sync Banner 
@@ -236,8 +319,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
-  title: { color: Palette.textPrimary, fontSize: 24, fontWeight: '800' },
-  profileCircle: { padding: 4 },
+  title: { color: Palette.textPrimary, fontSize: 28, fontWeight: '800' },
+  headerIconBtn: { padding: 8, marginLeft: 4 },
   scrollContent: { },
   p2pBanner: {
     backgroundColor: Palette.primary,
