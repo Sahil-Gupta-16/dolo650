@@ -34,12 +34,36 @@ export default function MergeConflicterScreen() {
         }));
         setFiles(updatedFiles);
 
-        // Auto-advance to next unresolved block
+        // Auto-advance logic
+        const nextIdx = currentFile.blocks.findIndex((b, i) => i > activeBlockIndex && b.status === 'unresolved');
+        if (nextIdx !== -1) {
+            setActiveBlockIndex(nextIdx);
+        } else {
+            // Check next files
+            const nextFileIdx = files.findIndex((f, i) => i > activeFileIndex && f.blocks.some(b => b.status === 'unresolved'));
+            if (nextFileIdx !== -1) {
+                setActiveFileIndex(nextFileIdx);
+                setActiveBlockIndex(files[nextFileIdx].blocks.findIndex(b => b.status === 'unresolved'));
+            }
+        }
+    };
+
+    const goToNextBlock = () => {
         if (activeBlockIndex < currentFile.blocks.length - 1) {
             setActiveBlockIndex(activeBlockIndex + 1);
         } else if (activeFileIndex < files.length - 1) {
             setActiveFileIndex(activeFileIndex + 1);
             setActiveBlockIndex(0);
+        }
+    };
+
+    const goToPrevBlock = () => {
+        if (activeBlockIndex > 0) {
+            setActiveBlockIndex(activeBlockIndex - 1);
+        } else if (activeFileIndex > 0) {
+            const prevFileIdx = activeFileIndex - 1;
+            setActiveFileIndex(prevFileIdx);
+            setActiveBlockIndex(files[prevFileIdx].blocks.length - 1);
         }
     };
 
@@ -101,38 +125,51 @@ export default function MergeConflicterScreen() {
                         </Text>
                     </View>
 
-                    <ConflictCard
-                        type="ours"
-                        fileName={currentFile.path}
-                        content={currentBlock.ours}
-                        conflictCount={currentFile.blocks.length}
-                        branchName={CURRENT_BRANCH}
-                        onAccept={() => handleResolve('ours')}
-                        onKeepBoth={() => handleResolve('both')}
-                        isActive={currentBlock.status === 'unresolved'}
-                    />
+                    {currentBlock.status === 'unresolved' ? (
+                        <>
+                            <ConflictCard
+                                type="ours"
+                                fileName={currentFile.path}
+                                content={currentBlock.ours}
+                                conflictCount={currentFile.blocks.length}
+                                branchName={CURRENT_BRANCH}
+                                onAccept={() => handleResolve('ours')}
+                                onKeepBoth={() => handleResolve('both')}
+                                isActive={true}
+                            />
 
-                    <ConflictCard
-                        type="theirs"
-                        fileName={currentFile.path}
-                        content={currentBlock.theirs}
-                        conflictCount={currentFile.blocks.length}
-                        branchName={incomingBranch}
-                        onAccept={() => handleResolve('theirs')}
-                        isActive={currentBlock.status === 'unresolved'}
-                    />
+                            <ConflictCard
+                                type="theirs"
+                                fileName={currentFile.path}
+                                content={currentBlock.theirs}
+                                conflictCount={currentFile.blocks.length}
+                                branchName={incomingBranch}
+                                onAccept={() => handleResolve('theirs')}
+                                isActive={true}
+                            />
+                        </>
+                    ) : (
+                        <View style={styles.resolvedBanner}>
+                            <Text style={styles.resolvedText}>✓ Conflict Resolved</Text>
+                            <Text style={styles.resolvedSubtext}>You chose: {currentBlock.status}</Text>
+                        </View>
+                    )}
 
-                    <TouchableOpacity
-                        style={styles.nextBtn}
-                        onPress={() => {
-                            const nextUnresolved = currentFile.blocks.findIndex(
-                                (b, i) => i > activeBlockIndex && b.status === 'unresolved'
-                            );
-                            if (nextUnresolved !== -1) setActiveBlockIndex(nextUnresolved);
-                        }}
-                    >
-                        <Text style={styles.nextBtnText}>Next Conflict →</Text>
-                    </TouchableOpacity>
+                    <View style={styles.navRow}>
+                        <TouchableOpacity
+                            style={[styles.navBtn, styles.prevBtn]}
+                            onPress={goToPrevBlock}
+                        >
+                            <Text style={styles.navBtnText}>← Previous</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.navBtn, styles.nextBtn]}
+                            onPress={goToNextBlock}
+                        >
+                            <Text style={styles.navBtnText}>Next →</Text>
+                        </TouchableOpacity>
+                    </View>
 
                     <ResultPreview
                         blocks={currentFile.blocks}
@@ -188,18 +225,51 @@ const styles = StyleSheet.create({
         color: Palette.textSecondary,
         fontSize: 12,
     },
-    nextBtn: {
-        backgroundColor: Palette.accentBlue,
+    navRow: {
+        flexDirection: 'row',
         marginHorizontal: 16,
+        gap: 12,
+        marginBottom: 20,
+    },
+    navBtn: {
+        flex: 1,
         paddingVertical: 12,
         borderRadius: 10,
         alignItems: 'center',
-        marginBottom: 20,
     },
-    nextBtnText: {
+    prevBtn: {
+        backgroundColor: Palette.elevated,
+        borderWidth: 1,
+        borderColor: Palette.border,
+    },
+    nextBtn: {
+        backgroundColor: Palette.accentBlue,
+    },
+    navBtnText: {
         color: '#ffffff',
         fontSize: 14,
         fontWeight: '700',
         letterSpacing: 0.3,
+    },
+    resolvedBanner: {
+        backgroundColor: Palette.added + '11',
+        marginHorizontal: 16,
+        padding: 20,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: Palette.added + '33',
+        alignItems: 'center',
+        marginBottom: 20,
+        borderStyle: 'dashed',
+    },
+    resolvedText: {
+        color: Palette.added,
+        fontSize: 16,
+        fontWeight: '700',
+        marginBottom: 4,
+    },
+    resolvedSubtext: {
+        color: Palette.textSecondary,
+        fontSize: 12,
     },
 });
