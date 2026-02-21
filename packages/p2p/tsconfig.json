@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
-    "composite": true,
-    "declaration": true,
+    "noEmit": true,
     "strict": true,
     "target": "ESNext",
     "module": "ESNext",
@@ -12,14 +11,12 @@
     ],
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "isolatedModules": true,
-    "outDir": "./dist"
+    "isolatedModules": true
   },
   "include": [
     "src"
   ],
   "exclude": [
-    "node_modules",
-    "dist"
+    "node_modules"
   ]
 }
