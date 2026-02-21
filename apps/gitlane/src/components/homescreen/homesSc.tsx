@@ -6,7 +6,7 @@ import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanim
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
-import { clone, add, commit, push, init, branchCurrent, statusMatrix, log } from '@repo/gitlib';
+import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log } from '@repo/gitlib';
 
 function timeAgo(date: Date) {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
@@ -166,6 +166,30 @@ export default function GitLaneHome() {
     }
   };
 
+  const handlePullRepo = async (repoName: string, branchName: string) => {
+    try {
+      Alert.alert('Pulling...', `Pulling branch '${branchName}' from remote.`);
+      const repo = getRepo(repoName);
+      const res = await pullWithConflictDetection({
+        fs: repo.fs,
+        dir: repo.dir,
+        ref: branchName,
+        author: { name: 'gitlane', email: 'test@gitlane.dev' },
+        onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
+      });
+      
+      if (res.status === 'conflict') {
+         Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
+      } else {
+         Alert.alert('Success', `Successfully pulled branch '${branchName}'!`);
+      }
+      loadRepos();
+    } catch (e: any) {
+      console.error(e);
+      Alert.alert('Pull Failed', e.message);
+    }
+  };
+
   const handleDeleteRepo = (repoName: string) => {
     try {
       deleteRepo(repoName);
@@ -191,6 +215,7 @@ export default function GitLaneHome() {
         onBack={() => setSelectedRepo(null)}
         onCommit={(msg: string) => handleCommitRepo(selectedRepo.name, msg)}
         onPush={(branchName: string) => handlePushRepo(selectedRepo.name, branchName)}
+        onPull={(branchName: string) => handlePullRepo(selectedRepo.name, branchName)}
         onDelete={() => handleDeleteRepo(selectedRepo.name)}
       />
     );

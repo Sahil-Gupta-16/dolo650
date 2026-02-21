@@ -7,6 +7,8 @@ import { Palette, Typography } from '../../../Theme';
 import ChangesTab from './changescomp';
 import FolderStructureTab from './foldercomp';
 import CommitHistoryTab from './comithistorycompo';
+import GitLogTab from './gitlogcompo';
+import MergeTab from './mergecomp';
 
 import { getRepo } from '@repo/repo-fs';
 import { branchList, branchCurrent, checkout, branchCreate, log, add, commit } from '@repo/gitlib';
@@ -34,12 +36,14 @@ export default function FolderScreen({
   onBack,
   onCommit,
   onPush,
+  onPull,
   onDelete
 }: { 
   repo: any, 
   onBack: () => void,
   onCommit?: (msg: string) => void,
   onPush?: (branch: string) => void,
+  onPull?: (branch: string) => void,
   onDelete?: () => void
 }) {
   const insets = useSafeAreaInsets();
@@ -173,6 +177,11 @@ export default function FolderScreen({
         
         {/* Actions Menu */}
         <View style={styles.headerActions}>
+          {onPull && (
+            <TouchableOpacity onPress={() => onPull(currentBranch)} style={styles.actionBtn}>
+              <MaterialCommunityIcons name="cloud-download" size={22} color={Palette.textPrimary} />
+            </TouchableOpacity>
+          )}
           {onPush && (
             <TouchableOpacity onPress={() => onPush(currentBranch)} style={styles.actionBtn}>
               <MaterialCommunityIcons name="cloud-upload" size={22} color={Palette.textPrimary} />
@@ -219,12 +228,14 @@ export default function FolderScreen({
       </View>
 
       {/* Tabs */}
-      <View style={styles.tabContainer}>
-        {['Folder Structure','Changes', 'Commit History'].map((tab) => (
-          <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={[styles.tab, activeTab === tab && styles.activeTab]}>
-            <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
-          </TouchableOpacity>
-        ))}
+      <View style={styles.tabContainerWrapper}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabContainer}>
+          {['Folder Structure','Changes', 'Commit History', 'Git Log', 'Merge'].map((tab) => (
+            <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={[styles.tab, activeTab === tab && styles.activeTab]}>
+              <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
       </View>
 
       {/* Tab Content */}
@@ -241,6 +252,14 @@ export default function FolderScreen({
           <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
             <CommitHistoryTab key={`commits-${currentBranch}`} repo={repoData} />
           </ScrollView>
+        )}
+        {activeTab === 'Git Log' && (
+          <View style={{ flex: 1, paddingBottom: 100 }}>
+            <GitLogTab key={`log-${currentBranch}`} repo={repoData} />
+          </View>
+        )}
+        {activeTab === 'Merge' && (
+          <MergeTab key={`merge-${currentBranch}`} repo={repoData} onCommit={onCommit} />
         )}
       </View>
 
@@ -341,7 +360,8 @@ const styles = StyleSheet.create({
   hashBadge: { backgroundColor: Palette.background, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: Palette.border },
   commitHash: { color: Palette.textSecondary, fontSize: 12, fontFamily: Typography.mono, fontWeight: '700' },
   
-  tabContainer: { flexDirection: 'row', paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: Palette.border, marginBottom: 24 },
+  tabContainerWrapper: { borderBottomWidth: 1, borderBottomColor: Palette.border, marginBottom: 24 },
+  tabContainer: { flexDirection: 'row', paddingHorizontal: 20 },
   tab: { paddingVertical: 14, marginRight: 24, borderBottomWidth: 2, borderBottomColor: 'transparent' },
   activeTab: { borderBottomColor: Palette.added },
   tabText: { color: Palette.textSecondary, fontSize: 15, fontWeight: '600' },

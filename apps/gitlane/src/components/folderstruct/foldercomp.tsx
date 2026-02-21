@@ -50,19 +50,8 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             const stat = await repo.fs.stat(`${repo.dir}/${itemPath}`);
             const isDir = stat.type === 'dir' || stat.isDirectory();
             
-            // Try fetching last commit for this specific file/folder
+            // Fast subtitle without git lookup for instant loading
             let subtitle = isDir ? 'Folder' : 'File';
-            try {
-              // @ts-ignore
-              const history = await log({ fs: repo.fs, dir: repo.dir, filepath: itemPath, depth: 1 });
-              if (history && history.length > 0) {
-                const commit = history[0].commit;
-                const relTime = timeAgo(new Date(commit.author.timestamp * 1000));
-                subtitle = `${commit.message.split('\n')[0]} • ${relTime}`;
-              }
-            } catch (e) {
-              // Not tracked in git yet
-            }
 
             loadedItems.push({
               id: itemPath,
@@ -106,11 +95,11 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
 
   if (isEditorOpen) {
     const editPath = selectedFile || "";
-    return <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
+    return <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} mode="edit" onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
   }
 
   if (selectedFile) {
-    return <FileViewer repo={repo} filePath={selectedFile} onBack={() => setSelectedFile(null)} />;
+    return <CodeEditor repo={repo} filePath={selectedFile} currentPath={currentPath} mode="edit" onBack={() => setSelectedFile(null)} />;
   }
 
   const navigateUp = () => {
