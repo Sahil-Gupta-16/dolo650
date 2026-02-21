@@ -8,7 +8,8 @@
     "scheme": "gitlane",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.nikhil.vishwakarma.gitlane"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +19,11 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.nikhil.vishwakarma.gitlane"
+      "package": "com.nikhil.vishwakarma.gitlane",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "static",

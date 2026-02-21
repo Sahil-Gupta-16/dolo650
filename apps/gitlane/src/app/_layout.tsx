@@ -1,14 +1,15 @@
+import '@/global'; // must be first — sets Buffer polyfill before any lib code runs
 import React from 'react';
 import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProviderCompat } from '@react-navigation/elements';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
-// Import the HomeScreen which wraps your GitLaneHome [cite: 90]
-import HomeScreen from './index'; 
+import HomeScreen from './test'; // Ensure default export exists
 
 /**
- * GitLane Professional Theme Definition [cite: 50, 282]
- * High-performance, low-strain palette for mobile Git operations.
+ * GitLane Professional Theme Definition
  */
 const GitLaneTheme = {
   ...DarkTheme,
@@ -26,13 +27,17 @@ const GitLaneTheme = {
 export default function TabLayout() {
   return (
     <ThemeProvider value={GitLaneTheme}>
-      <StatusBar style="light" />
-      
-      {/* Keeps the professional entrance animation */}
-      <AnimatedSplashOverlay />
-      
-      {/* Renders your main repository hub directly [cite: 90, 144] */}
-      <HomeScreen />
+      <SafeAreaProviderCompat>
+        <StatusBar style="light" />
+
+        {/* Keeps the professional entrance animation */}
+        <AnimatedSplashOverlay />
+
+        {/* Main app content */}
+        <SafeAreaView style={{ flex: 1 }}>
+          <HomeScreen />
+        </SafeAreaView>
+      </SafeAreaProviderCompat>
     </ThemeProvider>
   );
 }

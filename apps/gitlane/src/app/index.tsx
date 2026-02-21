@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, Button } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useRouter } from 'expo-router';
 
 // Importing your specific components and constants
 import GitLaneHome from '@/components/homescreen/homesSc';
@@ -13,6 +14,7 @@ const Palette = {
 };
 
 export default function HomeScreen() {
+  const router = useRouter();
   return (
     <View style={styles.container}>
       {/* Ensures the status bar icons (time, battery) are light-colored */}
@@ -23,6 +25,8 @@ export default function HomeScreen() {
           <GitLaneHome />
         </View>
       </SafeAreaView>
+
+      
     </View>
   );
 }
@@ -42,3 +46,18 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
 });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

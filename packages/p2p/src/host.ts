@@ -1,82 +1,78 @@
 /**
  * packages/p2p/src/host.ts
  *
- * Starts a Git Smart HTTP server (clone + fetch + push) and returns
- * the URL + QR payload to the caller.
+ * Starts a Git Smart HTTP server (clone + fetch + push) over a TCP socket.
+ * The caller is responsible for providing `git` (isomorphic-git) and `fs`
+ * (any isomorphic-git-compatible fs plugin) — this package only handles
+ * network transport and the Git Smart HTTP wire protocol.
  *
- * Caller:
- *   const { url, qrValue, stop, hotspotNote } = await startHosting(fs, repoDir, repoName);
- *   if (hotspotNote) showDialog(hotspotNote);
- *   renderQRCode(qrValue);
- *   // later: stop()
+ * Usage:
+ *   import * as git from 'isomorphic-git';
+ *   import FS from '@isomorphic-git/lightning-fs';
+ *   const fs = new FS('myapp');
  *
- * Dependencies:
+ *   const { url, stop } = await startHosting({ git, fs, dir: '/myrepo', name: 'myrepo' });
+ *   // share `url` via QR code; call stop() when done
+ *
+ * Dependencies (native — must be in the app's package.json for autolinking):
  *   react-native-tcp-socket
  *   @react-native-community/netinfo
- *   react-native-network-info        ← for Android hotspot IP fallback
- *   pako
- *   js-sha1
- *
- * ⚠️  MEMORY WARNING:
- *   buildPackfile() loads the entire packfile into a single Buffer before
- *   sending it. React Native's JS engine (Hermes) typically crashes with
- *   OOM around 200-300MB. A proper fix would stream the packfile directly to the socket, but
- *   that is out of scope for the hackathon.
+ *   react-native-network-info
  */
 
 import { Platform } from 'react-native';
 import TcpSocket from 'react-native-tcp-socket';
 import NetInfo from '@react-native-community/netinfo';
-// @ts-ignore — react-native-network-info has no bundled types
+// @ts-ignore – no bundled types
 import { NetworkInfo } from 'react-native-network-info';
-import * as git from 'isomorphic-git';
 import * as pako from 'pako';
 // @ts-ignore
 import sha1 from 'js-sha1';
 
 const PORT = 7878;
+const ANDROID_HOTSPOT_FALLBACK = '192.168.43.1';
 
-/**
- * ⚠️  ANDROID HOTSPOT IP NOTE:
- * Android < 11 reliably uses 192.168.43.1 for the hotspot AP interface.
- * Android 11+ introduced subnet randomization — the IP can now be anything
- * like 192.168.x.1 or 10.x.x.1 and NetInfo sometimes returns null for it.
- *
- * Mitigation strategy (in order of reliability):
- *  1. Use NetworkInfo.getIPV4Address() from react-native-network-info,
- *     which reads directly from the network interface — more reliable than NetInfo.
- *  2. If that also returns null (hotspot not yet active), fall back to
- *     192.168.43.1 and show hotspotNote so user enables hotspot first.
- *  3. For the hackathon demo, prefer a shared WiFi router where NetInfo
- *     is 100% reliable and the IP randomization problem does not exist.
- */
-const ANDROID_HOTSPOT_FALLBACK_IP = '192.168.43.1';
+// ─── Public types ─────────────────────────────────────────────────────────────
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+export interface HostOptions {
+  /** isomorphic-git module imported by the caller */
+  git: typeof import('isomorphic-git');
+  /** isomorphic-git-compatible fs plugin */
+  fs: any;
+  /** Absolute path to the git repo directory on device */
+  dir: string;
+  /** Repo name used in the URL path, e.g. "myrepo" → http://ip:7878/myrepo.git */
+  name: string;
+}
 
 export interface HostResult {
+  /** Full URL peers can clone/push to */
   url: string;
+  /** Same value — ready to encode as a QR code */
   qrValue: string;
+  /** Stop and close the TCP server */
   stop: () => void;
+  /**
+   * Non-null when we couldn't detect a real IP (e.g. hotspot not yet active).
+   * Show this message to the user before displaying the QR code.
+   */
   hotspotNote: string | null;
 }
 
+// ─── Git object types ─────────────────────────────────────────────────────────
+
 type GitType = 'commit' | 'tree' | 'blob' | 'tag';
-const TYPE_TO_ID: Record<GitType, number> = { commit: 1, tree: 2, blob: 3, tag: 4 };
-const ID_TO_TYPE: Record<number, GitType> = { 1: 'commit', 2: 'tree', 3: 'blob', 4: 'tag' };
+const TYPE_ID: Record<GitType, number> = { commit: 1, tree: 2, blob: 3, tag: 4 };
+const ID_TYPE: Record<number, GitType> = { 1: 'commit', 2: 'tree', 3: 'blob', 4: 'tag' };
 
 // ─── Network ──────────────────────────────────────────────────────────────────
 
-async function getIP(): Promise<{ ip: string; hotspotNote: string | null }> {
+async function getLocalIP(): Promise<{ ip: string; hotspotNote: string | null }> {
   if (Platform.OS === 'android') {
-    // Prefer react-native-network-info: reads directly from the network
-    // interface and is more reliable than NetInfo on Android 11+ hotspots.
     let ip: string | null = null;
-    try {
-      ip = await NetworkInfo.getIPV4Address();
-    } catch {
-      // react-native-network-info not linked — fall through to NetInfo
-    }
+
+    // react-native-network-info reads directly from the NIC — more reliable than NetInfo on Android 11+
+    try { ip = await NetworkInfo.getIPV4Address(); } catch { /* not linked */ }
 
     // NetInfo fallback
     if (!ip) {
@@ -86,26 +82,18 @@ async function getIP(): Promise<{ ip: string; hotspotNote: string | null }> {
         : null;
     }
 
-    if (ip) {
-      return {
-        ip,
-        hotspotNote: ip === ANDROID_HOTSPOT_FALLBACK_IP
-          ? null
-          : 'Enable Mobile Hotspot so peers can connect offline, or ensure all devices share the same WiFi.',
-      };
-    }
+    if (ip) return { ip, hotspotNote: null };
 
-    // No IP found — hotspot is probably not active yet
+    // Hotspot not active yet — use well-known fallback and warn user
     return {
-      ip: ANDROID_HOTSPOT_FALLBACK_IP,
+      ip: ANDROID_HOTSPOT_FALLBACK,
       hotspotNote:
-        'No active network found. Enable Mobile Hotspot in Settings then tap Continue.\n\n' +
-        '(Note: on Android 11+ the hotspot IP may differ from the QR — ' +
-        'if clients cannot connect, use a shared WiFi router instead.)',
+        'No active network found. Enable Mobile Hotspot first.\n' +
+        'On Android 11+ the hotspot IP may differ — if clients cannot connect, use a shared WiFi router.',
     };
   }
 
-  // iOS — Personal Hotspot cannot be enabled programmatically
+  // iOS
   const state = await NetInfo.fetch('wifi');
   const ip = state.details && 'ipAddress' in state.details
     ? (state.details.ipAddress as string | null)
@@ -114,15 +102,13 @@ async function getIP(): Promise<{ ip: string; hotspotNote: string | null }> {
   if (ip) {
     return {
       ip,
-      hotspotNote:
-        'Enable Personal Hotspot in Settings and have peers join it before scanning.',
+      hotspotNote: 'Enable Personal Hotspot and have peers join it before scanning.',
     };
   }
-
   throw new Error('No network. Enable Personal Hotspot or connect to WiFi.');
 }
 
-// ─── PKT-LINE ─────────────────────────────────────────────────────────────────
+// ─── PKT-LINE helpers ─────────────────────────────────────────────────────────
 
 function pktLine(data: string | Uint8Array): Buffer {
   const payload = typeof data === 'string' ? Buffer.from(data) : Buffer.from(data);
@@ -132,127 +118,242 @@ function pktLine(data: string | Uint8Array): Buffer {
 
 const FLUSH = Buffer.from('0000', 'ascii');
 
-// ─── Packfile — Build (upload-pack) ───────────────────────────────────────────
+// ─── Packfile builder ─────────────────────────────────────────────────────────
 
-async function collectObjects(fs: any, dir: string, tips: string[]): Promise<Map<string, GitType>> {
-  const seen = new Map<string, GitType>();
-  const queue = [...tips];
-  while (queue.length) {
-    const oid = queue.shift()!;
-    if (seen.has(oid)) continue;
-    let obj: any;
-    try { obj = await git.readObject({ fs, dir, oid, format: 'parsed' }); } catch { continue; }
-    seen.set(oid, obj.type);
-    if (obj.type === 'commit') {
-      if (obj.object.tree) queue.push(obj.object.tree);
-      queue.push(...(obj.object.parent ?? []));
-    } else if (obj.type === 'tree') {
-      for (const e of obj.object.entries ?? []) queue.push(e.oid);
-    } else if (obj.type === 'tag') {
-      if (obj.object.object) queue.push(obj.object.object);
-    }
-  }
-  return seen;
-}
-
-function typeSizeHeader(type: number, size: number): Buffer {
+function encodeTypeSize(type: number, size: number): Buffer {
   const bytes: number[] = [];
   let first = ((type & 7) << 4) | (size & 0xf);
   size >>>= 4;
   if (size) first |= 0x80;
   bytes.push(first);
-  while (size) { let b = size & 0x7f; size >>>= 7; if (size) b |= 0x80; bytes.push(b); }
+  while (size) {
+    let b = size & 0x7f;
+    size >>>= 7;
+    if (size) b |= 0x80;
+    bytes.push(b);
+  }
   return Buffer.from(bytes);
 }
 
-async function buildPackfile(fs: any, dir: string, objects: Map<string, GitType>): Promise<Buffer> {
+async function buildPackfile(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+  tips: string[],
+): Promise<Buffer> {
+  // BFS to collect all reachable objects.
+  // isomorphic-git parsed shapes:
+  //   commit → { tree: string, parent: string[], ... }
+  //   tree   → TreeEntry[]  (the array IS obj.object, not obj.object.entries)
+  //   tag    → { object: string, type: string, tag: string, ... }
+  const objects = new Map<string, GitType>();
+  const queue = [...tips];
+  while (queue.length) {
+    const oid = queue.shift()!;
+    if (objects.has(oid)) continue;
+    let obj: any;
+    try { obj = await git.readObject({ fs, dir, oid, format: 'parsed' }); } catch { continue; }
+    objects.set(oid, obj.type);
+    if (obj.type === 'commit') {
+      if (obj.object.tree) queue.push(obj.object.tree);
+      // parent is string[] (may be empty for root commits)
+      for (const p of (obj.object.parent ?? [])) queue.push(p);
+    } else if (obj.type === 'tree') {
+      // obj.object is the array of tree entries directly
+      for (const e of (Array.isArray(obj.object) ? obj.object : [])) {
+        if (e.oid) queue.push(e.oid);
+      }
+    } else if (obj.type === 'tag') {
+      // obj.object.object is the SHA the tag points to
+      if (obj.object?.object) queue.push(obj.object.object);
+    }
+  }
+
+  // Build pack body
   const chunks: Buffer[] = [];
-  let count = 0;
   for (const [oid, type] of objects) {
     const { object: raw } = (await git.readObject({ fs, dir, oid, format: 'content' })) as any;
-    const content = raw instanceof Uint8Array ? raw : Buffer.from(raw);
-    chunks.push(typeSizeHeader(TYPE_TO_ID[type], content.length));
+    const content: Buffer = raw instanceof Uint8Array ? Buffer.from(raw) : Buffer.from(raw);
+    chunks.push(encodeTypeSize(TYPE_ID[type], content.length));
     chunks.push(Buffer.from(pako.deflate(content, { level: 6 })));
-    count++;
   }
+
   const header = Buffer.alloc(12);
   header.write('PACK', 0, 'ascii');
   header.writeUInt32BE(2, 4);
-  header.writeUInt32BE(count, 8);
-  // ⚠️  Full packfile in memory — keep repos under 50MB for the demo
+  header.writeUInt32BE(objects.size, 8);
+
   const body = Buffer.concat([header, ...chunks]);
-  return Buffer.concat([body, Buffer.from((sha1 as any).array(body))]);
+  const checksum = Buffer.from((sha1 as any).array(body));
+  return Buffer.concat([body, checksum]);
 }
 
-// ─── Packfile — Parse (receive-pack) ──────────────────────────────────────────
+// ─── Packfile parser (receive-pack) ───────────────────────────────────────────
 
-function parseTypeSizeHeader(buf: Buffer, offset: number): { type: number; size: number; offset: number } {
+function decodeTypeSize(buf: Buffer, offset: number): { type: number; size: number; next: number } {
   let byte = buf[offset++];
   const type = (byte >> 4) & 7;
   let size = byte & 0xf;
   let shift = 4;
-  while (byte & 0x80) { byte = buf[offset++]; size |= (byte & 0x7f) << shift; shift += 7; }
-  return { type, size, offset };
+  while (byte & 0x80) {
+    byte = buf[offset++];
+    size |= (byte & 0x7f) << shift;
+    shift += 7;
+  }
+  return { type, size, next: offset };
 }
 
-function inflateAt(buf: Buffer, offset: number): { data: Buffer; offset: number } {
-  const inf = new pako.Inflate();
-  inf.push(buf.slice(offset));
-  const remaining = (inf as any).strm?.avail_in ?? 0;
-  return { data: Buffer.from(inf.result as Uint8Array), offset: buf.length - remaining };
-}
 
-async function unpackObjects(fs: any, dir: string, pack: Buffer): Promise<void> {
+async function unpackObjects(git: HostOptions['git'], fs: any, dir: string, pack: Buffer): Promise<void> {
+  if (pack.length < 12) return;
   if (pack.slice(0, 4).toString('ascii') !== 'PACK') throw new Error('Invalid packfile magic');
   const count = pack.readUInt32BE(8);
   let offset = 12;
+
   for (let i = 0; i < count; i++) {
-    const h = parseTypeSizeHeader(pack, offset);
-    offset = h.offset;
-    const { data, offset: next } = inflateAt(pack, offset);
+    const { type, size, next } = decodeTypeSize(pack, offset);
     offset = next;
-    if (h.type >= 1 && h.type <= 4) {
-      await git.writeObject({ fs, dir, type: ID_TO_TYPE[h.type], object: data, format: 'content' } as any);
+
+    // Feed remaining bytes to pako — it stops at Z_STREAM_END internally.
+    // strm.avail_in tells us how many input bytes were NOT consumed,
+    // IMPORTANT: React Native's Buffer polyfill makes .slice() return a VIEW
+    // that shares the parent ArrayBuffer with a non-zero byteOffset.
+    // Pako reads from .buffer (the raw ArrayBuffer) starting at index 0,
+    // IGNORING byteOffset — so it inflates the wrong bytes.
+    // Fix: copy into a fresh Uint8Array that owns its own ArrayBuffer.
+    const sliced = pack.slice(offset);
+    const remaining = new Uint8Array(sliced.length);
+    remaining.set(sliced);
+    console.log(`[GitLane/host] unpack obj ${i}: type=${type} size=${size} offset=${offset} first6bytes=${Buffer.from(remaining.slice(0, 6)).toString('hex')}`);
+    const inf = new pako.Inflate();
+    inf.push(remaining); // no flush flag → process until Z_STREAM_END
+
+    console.log(`[GitLane/host] unpack obj ${i}: inf.err=${inf.err} inf.msg=${inf.msg} hasResult=${!!inf.result}`);
+    if (inf.err < 0) throw new Error(`[GitLane/host] zlib error at object ${i}: ${inf.msg}`);
+    if (!inf.result) throw new Error(`[GitLane/host] inflate returned no data at object ${i}`);
+
+    const avail_in: number = (inf as any).strm?.avail_in ?? 0;
+    offset += remaining.length - avail_in; // skip exactly the consumed compressed bytes
+
+    const data = Buffer.from(inf.result as Uint8Array);
+    if (type >= 1 && type <= 4) {
+      await git.writeObject({ fs, dir, type: ID_TYPE[type], object: data, format: 'content' } as any);
     } else {
-      console.warn(`[GitLane/host] Unexpected delta type ${h.type}, skipped`);
+      console.warn(`[GitLane/host] Skipping unsupported delta object type ${type}`);
     }
   }
 }
 
-// ─── HTTP Helpers ─────────────────────────────────────────────────────────────
 
-function respond(status: number, text: string, headers: Record<string, string>, body: Buffer): Buffer {
-  const h = { 'Cache-Control': 'no-cache', 'Connection': 'close', 'Content-Length': String(body.length), ...headers };
+
+// ─── HTTP helpers ─────────────────────────────────────────────────────────────
+
+function httpResponse(status: number, text: string, headers: Record<string, string>, body: Buffer): Buffer {
+  const h = {
+    'Cache-Control': 'no-cache',
+    'Connection': 'close',
+    'Content-Length': String(body.length),
+    ...headers,
+  };
   const head = `HTTP/1.1 ${status} ${text}\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`;
   return Buffer.concat([Buffer.from(head, 'ascii'), body]);
 }
 
-function parseRequest(raw: Buffer): { method: string; path: string; query: Record<string, string>; headers: Record<string, string>; body: Buffer; done: boolean } | null {
+
+// ─── Chunked transfer-encoding decoder ───────────────────────────────────────
+
+/**
+ * git push uses Transfer-Encoding: chunked (not Content-Length).
+ * Each chunk on the wire looks like:  <hex-size>\r\n<data>\r\n
+ * The final chunk is:                 0\r\n\r\n
+ * We must strip the chunk framing before handing the body to the git handlers.
+ */
+function decodeChunked(raw: Buffer): { body: Buffer; complete: boolean } {
+  const chunks: Buffer[] = [];
+  let offset = 0;
+
+  while (offset < raw.length) {
+    const lineEnd = raw.indexOf('\r\n', offset);
+    if (lineEnd === -1) return { body: Buffer.concat(chunks), complete: false }; // need more data
+
+    const sizeLine = raw.slice(offset, lineEnd).toString('ascii').split(';')[0].trim();
+    const chunkSize = parseInt(sizeLine, 16);
+    if (isNaN(chunkSize)) return { body: Buffer.concat(chunks), complete: false };
+
+    if (chunkSize === 0) return { body: Buffer.concat(chunks), complete: true }; // terminal chunk
+
+    const dataStart = lineEnd + 2;
+    const dataEnd = dataStart + chunkSize;
+    if (dataEnd + 2 > raw.length) return { body: Buffer.concat(chunks), complete: false }; // partial chunk
+
+    chunks.push(raw.slice(dataStart, dataEnd));
+    offset = dataEnd + 2; // skip data + trailing \r\n
+  }
+
+  return { body: Buffer.concat(chunks), complete: false };
+}
+
+// ─── HTTP request parser ──────────────────────────────────────────────────────
+
+interface ParsedRequest {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: Buffer;
+  complete: boolean;
+}
+
+function parseHTTP(raw: Buffer): ParsedRequest | null {
   const sep = raw.indexOf('\r\n\r\n');
   if (sep === -1) return null;
-  const lines = raw.slice(0, sep).toString('ascii').split('\r\n');
-  const [method = '', fullPath = '/'] = lines[0].split(' ');
+
+  const headerSection = raw.slice(0, sep).toString('ascii');
+  const lines = headerSection.split('\r\n');
+  const [method = '', fullPath = '/'] = (lines[0] ?? '').split(' ');
   const [path = '/', qs = ''] = fullPath.split('?');
+
   const query: Record<string, string> = {};
   for (const p of qs.split('&').filter(Boolean)) {
     const i = p.indexOf('=');
     if (i !== -1) query[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1));
   }
+
   const headers: Record<string, string> = {};
   for (let i = 1; i < lines.length; i++) {
     const c = lines[i].indexOf(':');
     if (c !== -1) headers[lines[i].slice(0, c).toLowerCase().trim()] = lines[i].slice(c + 1).trim();
   }
-  const body = raw.slice(sep + 4);
-  const expected = parseInt(headers['content-length'] ?? '0', 10);
-  return { method, path, query, headers, body, done: isNaN(expected) || body.length >= expected };
+
+  const rawBody = raw.slice(sep + 4);
+
+  // Chunked transfer encoding (used by git push)
+  const te = (headers['transfer-encoding'] ?? '').toLowerCase();
+  console.log('[GitLane/host] parseHTTP transfer-encoding:', JSON.stringify(te), 'content-length:', headers['content-length']);
+  if (te.includes('chunked')) {
+    console.log('[GitLane/host] Decoding chunked body, raw length:', rawBody.length);
+    const { body, complete } = decodeChunked(rawBody);
+    console.log('[GitLane/host] Chunked decoded body length:', body.length, 'complete:', complete);
+    return { method, path, query, headers, body, complete };
+  }
+
+  // Regular Content-Length body
+  const contentLength = parseInt(headers['content-length'] ?? '0', 10);
+  const body = rawBody;
+  const complete = isNaN(contentLength) || body.length >= contentLength;
+
+  return { method, path, query, headers, body, complete };
 }
 
-// ─── Git Route Handlers ───────────────────────────────────────────────────────
 
-async function listRefs(fs: any, dir: string): Promise<Array<{ sha: string; ref: string }>> {
+
+// ─── Git route handlers ───────────────────────────────────────────────────────
+
+async function listRefs(git: HostOptions['git'], fs: any, dir: string) {
   const refs: Array<{ sha: string; ref: string }> = [];
-  try { refs.push({ sha: await git.resolveRef({ fs, dir, ref: 'HEAD' }), ref: 'HEAD' }); } catch {}
+  try {
+    refs.push({ sha: await git.resolveRef({ fs, dir, ref: 'HEAD' }), ref: 'HEAD' });
+  } catch { /* empty repo */ }
   for (const b of await git.listBranches({ fs, dir })) {
     const sha = await git.resolveRef({ fs, dir, ref: b }).catch(() => null);
     if (sha) refs.push({ sha, ref: `refs/heads/${b}` });
@@ -264,15 +365,19 @@ async function listRefs(fs: any, dir: string): Promise<Array<{ sha: string; ref:
   return refs;
 }
 
-async function handleUploadPackInfoRefs(fs: any, dir: string): Promise<Buffer> {
+async function handleUploadPackInfo(git: HostOptions['git'], fs: any, dir: string): Promise<Buffer> {
+  console.log('[GitLane/host] GET info/refs upload-pack');
   const caps = 'side-band-64k ofs-delta no-progress agent=gitlane/1.0';
-  const refs = await listRefs(fs, dir);
-  const lines = refs.map((r, i) => pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`));
+  const refs = await listRefs(git, fs, dir);
+  const lines = refs.map((r, i) =>
+    pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`)
+  );
   const body = Buffer.concat([pktLine('# service=git-upload-pack\n'), FLUSH, ...lines, FLUSH]);
-  return respond(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-advertisement' }, body);
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-advertisement' }, body);
 }
 
-async function handleUploadPack(fs: any, dir: string, body: Buffer): Promise<Buffer> {
+async function handleUploadPack(git: HostOptions['git'], fs: any, dir: string, body: Buffer): Promise<Buffer> {
+  console.log('[GitLane/host] POST git-upload-pack');
   const wants: string[] = [];
   let i = 0;
   while (i + 4 <= body.length) {
@@ -283,20 +388,22 @@ async function handleUploadPack(fs: any, dir: string, body: Buffer): Promise<Buf
     if (line.startsWith('want ')) wants.push(line.slice(5, 45));
     else if (line === 'done') break;
   }
-  if (!wants.length) return respond(400, 'Bad Request', {}, Buffer.from('no wants'));
-  const objects = await collectObjects(fs, dir, wants);
-  const pack = await buildPackfile(fs, dir, objects);
+  if (!wants.length) return httpResponse(400, 'Bad Request', {}, Buffer.from('no wants'));
+
+  const pack = await buildPackfile(git, fs, dir, wants);
   const CHUNK = 65519;
   const parts: Buffer[] = [pktLine('NAK\n')];
-  for (let o = 0; o < pack.length; o += CHUNK)
+  for (let o = 0; o < pack.length; o += CHUNK) {
     parts.push(pktLine(Buffer.concat([Buffer.from([0x01]), pack.slice(o, o + CHUNK)])));
+  }
   parts.push(FLUSH);
-  return respond(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-result' }, Buffer.concat(parts));
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-result' }, Buffer.concat(parts));
 }
 
-async function handleReceivePackInfoRefs(fs: any, dir: string): Promise<Buffer> {
-  const caps = 'delete-refs agent=gitlane/1.0'; // no delta caps → client sends full objects only
-  const refs = await listRefs(fs, dir);
+async function handleReceivePackInfo(git: HostOptions['git'], fs: any, dir: string): Promise<Buffer> {
+  console.log('[GitLane/host] GET info/refs receive-pack');
+  const caps = 'delete-refs agent=gitlane/1.0';
+  const refs = await listRefs(git, fs, dir);
   let lines: Buffer[];
   if (refs.length === 0) {
     lines = [pktLine(`${'0'.repeat(40)} capabilities\0${caps}\n`)];
@@ -304,13 +411,18 @@ async function handleReceivePackInfoRefs(fs: any, dir: string): Promise<Buffer> 
     lines = refs.map((r, i) => pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`));
   }
   const body = Buffer.concat([pktLine('# service=git-receive-pack\n'), FLUSH, ...lines, FLUSH]);
-  return respond(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-advertisement' }, body);
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-advertisement' }, body);
 }
 
-async function handleReceivePack(fs: any, dir: string, body: Buffer): Promise<Buffer> {
-  // 1. Parse ref-update commands
+async function handleReceivePack(git: HostOptions['git'], fs: any, dir: string, body: Buffer): Promise<Buffer> {
+  console.log('[GitLane/host] POST git-receive-pack');
+  console.log('[GitLane/host] body length:', body.length);
+  console.log('[GitLane/host] body first 60 bytes (hex):', body.slice(0, 60).toString('hex'));
+  console.log('[GitLane/host] body first 60 bytes (ascii):', body.slice(0, 60).toString('ascii').replace(/[^\x20-\x7e]/g, '.'));
   const updates: Array<{ oldSha: string; newSha: string; ref: string }> = [];
   let offset = 0;
+
+  // Parse ref-update commands
   while (offset + 4 <= body.length) {
     const lenHex = body.slice(offset, offset + 4).toString('ascii');
     if (lenHex === '0000') { offset += 4; break; }
@@ -322,57 +434,75 @@ async function handleReceivePack(fs: any, dir: string, body: Buffer): Promise<Bu
     if (parts.length >= 3) updates.push({ oldSha: parts[0], newSha: parts[1], ref: parts[2] });
   }
 
-  // 2. Unpack packfile
-  if (offset < body.length) await unpackObjects(fs, dir, body.slice(offset));
-
-  // 3. Update refs (all-zeros newSha = delete)
-  const ZERO = '0'.repeat(40);
-  for (const { newSha, ref } of updates) {
-    if (newSha === ZERO) await git.deleteRef({ fs, dir, ref }).catch(() => {});
-    else await git.writeRef({ fs, dir, ref, value: newSha, force: true });
+  console.log('[GitLane/host] parsed updates:', updates.length, updates);
+  console.log('[GitLane/host] packfile offset:', offset, 'remaining:', body.length - offset);
+  if (offset < body.length) {
+    const packSlice = body.slice(offset);
+    console.log('[GitLane/host] pack first 20 bytes (hex):', packSlice.slice(0, 20).toString('hex'));
+    console.log('[GitLane/host] pack first 4 bytes (ascii):', packSlice.slice(0, 4).toString('ascii'));
   }
 
-  // 4. Respond
-  const resultLines = [pktLine('unpack ok\n'), ...updates.map(({ ref }) => pktLine(`ok ${ref}\n`)), FLUSH];
-  return respond(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-result' }, Buffer.concat(resultLines));
+  // Unpack the packfile that follows the commands
+  if (offset < body.length) {
+    await unpackObjects(git, fs, dir, body.slice(offset));
+  }
+
+  // Update refs
+  const ZERO = '0'.repeat(40);
+  for (const { newSha, ref } of updates) {
+    if (newSha === ZERO) {
+      await git.deleteRef({ fs, dir, ref }).catch(() => { });
+    } else {
+      await git.writeRef({ fs, dir, ref, value: newSha, force: true });
+    }
+  }
+
+  const result = [pktLine('unpack ok\n'), ...updates.map(({ ref }) => pktLine(`ok ${ref}\n`)), FLUSH];
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-result' }, Buffer.concat(result));
 }
 
-// ─── TCP Server ───────────────────────────────────────────────────────────────
+// ─── TCP server ───────────────────────────────────────────────────────────────
 
-function startServer(fs: any, repoDir: string, repoName: string, ip: string): Promise<() => void> {
+function startServer(opts: HostOptions, ip: string): Promise<() => void> {
+  const { git, fs, dir, name } = opts;
+
   return new Promise((resolve, reject) => {
     const buffers = new Map<object, Buffer>();
 
     const server = TcpSocket.createServer(async (socket) => {
-      socket.on('data', async (chunk) => {
+      socket.on('data', async (chunk: Buffer | string) => {
         const prev = buffers.get(socket) ?? Buffer.alloc(0);
-        const data = Buffer.concat([prev, typeof chunk === 'string' ? Buffer.from(chunk) : chunk]);
+        const incoming = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+        const data = Buffer.concat([prev, incoming]);
         buffers.set(socket, data);
 
-        const req = parseRequest(data);
-        if (!req || !req.done) return;
+        const req = parseHTTP(data);
+        if (!req || !req.complete) return; // wait for more data
         buffers.delete(socket);
 
-        const endpoint = req.path.replace(new RegExp(`^/${repoName}(\\.git)?`), '');
+        // Strip leading /<name> or /<name>.git from path
+        const endpoint = req.path.replace(new RegExp(`^\\/${name}(\\.git)?`), '');
+        console.log(`[GitLane/host] ${req.method} ${req.path} → endpoint: "${endpoint}"`);
 
         let res: Buffer;
         try {
-          if      (req.method === 'GET'  && endpoint === '/info/refs' && req.query['service'] === 'git-upload-pack')
-            res = await handleUploadPackInfoRefs(fs, repoDir);
-          else if (req.method === 'POST' && endpoint === '/git-upload-pack')
-            res = await handleUploadPack(fs, repoDir, req.body);
-          else if (req.method === 'GET'  && endpoint === '/info/refs' && req.query['service'] === 'git-receive-pack')
-            res = await handleReceivePackInfoRefs(fs, repoDir);
-          else if (req.method === 'POST' && endpoint === '/git-receive-pack')
-            res = await handleReceivePack(fs, repoDir, req.body);
-          else
-            res = respond(404, 'Not Found', {}, Buffer.from('not found'));
+          if (req.method === 'GET' && endpoint === '/info/refs' && req.query['service'] === 'git-upload-pack') {
+            res = await handleUploadPackInfo(git, fs, dir);
+          } else if (req.method === 'POST' && endpoint === '/git-upload-pack') {
+            res = await handleUploadPack(git, fs, dir, req.body);
+          } else if (req.method === 'GET' && endpoint === '/info/refs' && req.query['service'] === 'git-receive-pack') {
+            res = await handleReceivePackInfo(git, fs, dir);
+          } else if (req.method === 'POST' && endpoint === '/git-receive-pack') {
+            res = await handleReceivePack(git, fs, dir, req.body);
+          } else {
+            res = httpResponse(404, 'Not Found', {}, Buffer.from(`Unknown endpoint: ${endpoint}`));
+          }
         } catch (e: any) {
-          res = respond(500, 'Error', {}, Buffer.from(e?.message ?? 'error'));
+          console.error('[GitLane/host] Handler error:', e);
+          res = httpResponse(500, 'Internal Server Error', {}, Buffer.from(e?.message ?? 'error'));
         }
 
-        socket.write(res);
-        socket.destroy();
+        socket.write(res, 'binary', () => socket.destroy());
       });
 
       socket.on('error', () => buffers.delete(socket));
@@ -380,19 +510,19 @@ function startServer(fs: any, repoDir: string, repoName: string, ip: string): Pr
     });
 
     server.on('error', reject);
-    server.listen({ port: PORT, host: '0.0.0.0' }, () => resolve(() => server.close()));
+    server.listen({ port: PORT, host: '0.0.0.0' }, () => {
+      console.log(`[GitLane/host] Listening on ${ip}:${PORT}`);
+      resolve(() => server.close());
+    });
   });
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-export async function startHosting(
-  fs: any,
-  repoDir: string,
-  repoName: string,
-): Promise<HostResult> {
-  const { ip, hotspotNote } = await getIP();
-  const stop = await startServer(fs, repoDir, repoName, ip);
-  const url = `http://${ip}:${PORT}/${repoName}.git`;
+export async function startHosting(opts: HostOptions): Promise<HostResult> {
+  const { ip, hotspotNote } = await getLocalIP();
+  const stop = await startServer(opts, ip);
+  const url = `http://${ip}:${PORT}/${opts.name}.git`;
+  console.log(`[GitLane/host] URL: ${url}`);
   return { url, qrValue: url, stop, hotspotNote };
 }

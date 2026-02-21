@@ -1,3 +1,6 @@
+import { Buffer } from 'buffer';
+(global as any).Buffer = Buffer;
+
 import { Stack } from 'expo-router';
 
 export default function TestLayout() {

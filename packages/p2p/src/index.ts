@@ -3,7 +3,7 @@
  */
 
 export { startHosting } from './host';
-export type { HostResult } from './host';
+export type { HostOptions, HostResult } from './host';
 
 export { useScanSession } from './client';
 export type { ScanResult, ScanSession } from './client';
