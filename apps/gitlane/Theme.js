@@ -9,9 +9,14 @@ export const Palette = {
   textPrimary: '#c9d1d9',     // Main Content 
   textSecondary: '#8b949e',   // Metadata / Paths 
   textOnAction: '#ffffff',    // Text on buttons 
+  accentPurple: '#a371f7',    // Standard GitHub purple
+  accentBlue: '#0b72e7ff',      // GitHub Blue
+  conflictOurs: '#0c2d6b33',  // Subtle blue background
+  conflictTheirs: '#11632933',// Subtle green background
+  danger: '#f85149',          // Standard GitHub red
 };
 
 export const Typography = {
   mono: 'Menlo, Monaco, Consolas, monospace', // For Hashes/Paths 
-  sans: 'System', 
+  sans: 'System',
 };

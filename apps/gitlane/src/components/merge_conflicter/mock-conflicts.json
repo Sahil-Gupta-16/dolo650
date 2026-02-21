@@ -1,0 +1,47 @@
+[
+    {
+        "id": "1",
+        "path": "package.json",
+        "language": "json",
+        "blocks": [
+            {
+                "id": "cb1",
+                "ours": "\"version\": \"1.0.0\",",
+                "theirs": "\"version\": \"1.1.0\",",
+                "status": "unresolved"
+            },
+            {
+                "id": "cb2",
+                "ours": "\"react\": \"18.2.0\"",
+                "theirs": "\"react\": \"19.2.0\",\n\"react-native\": \"0.83.2\"",
+                "status": "unresolved"
+            }
+        ]
+    },
+    {
+        "id": "2",
+        "path": "src/utils/api.ts",
+        "language": "typescript",
+        "blocks": [
+            {
+                "id": "cb3",
+                "ours": "const API_BASE = 'https://api.gitlane.com/v1';",
+                "theirs": "const API_BASE = 'https://api-v2.gitlane.com/v2';",
+                "status": "unresolved"
+            }
+        ]
+    },
+    {
+        "id": "3",
+        "path": "src/components/Button.tsx",
+        "language": "typescriptreact",
+        "blocks": [
+            {
+                "id": "cb4",
+                "ours": "export const Button = ({ label }) => <button>{label}</button>;",
+                "theirs": "export const Button = ({ label, onPress }) => (\n  <TouchableOpacity onPress={onPress}>\n    <Text>{label}</Text>\n  </TouchableOpacity>\n);",
+                "status": "unresolved"
+            }
+        ]
+    }
+]
