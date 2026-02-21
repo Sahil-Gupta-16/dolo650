@@ -644,7 +644,7 @@ async function handleReceivePack(
 
   console.log(`${TAG} handleReceivePack: writing pack to ${packFilePath}`);
   try {
-    await fs.promises.mkdir(packDir).catch((e: any) => {
+    await fs.mkdir(packDir).catch((e: any) => {
       // EEXIST is fine — dir already exists
       if (e?.code !== 'EEXIST') throw e;
     });
@@ -653,7 +653,7 @@ async function handleReceivePack(
     // Create a proper Buffer copy that works with all fs implementations
     const packBytes = Buffer.alloc(packSlice.length);
     packSlice.copy(packBytes, 0, 0, packSlice.length);
-    await fs.promises.writeFile(packFilePath, packBytes);
+    await fs.writeFile(packFilePath, packBytes);
     console.log(`${TAG} handleReceivePack: wrote ${packBytes.length}b to ${packFilePath}`);
   } catch (e: any) {
     console.error(`${TAG} handleReceivePack: failed to write packfile: ${e?.message}`);
@@ -671,7 +671,7 @@ async function handleReceivePack(
   } catch (e: any) {
     console.error(`${TAG} handleReceivePack: indexPack failed: ${e?.message}`);
     // Cleanup failed pack
-    try { await fs.promises.unlink(packFilePath); } catch { }
+    try { await fs.unlink(packFilePath); } catch { }
     throw new Error(`indexPack failed: ${e?.message}`);
   }
 
