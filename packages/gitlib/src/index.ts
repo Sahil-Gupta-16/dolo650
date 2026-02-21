@@ -1,7 +1,8 @@
 import git from "isomorphic-git";
 import http from "isomorphic-git/http/web";
 
-type FS = typeof import("fs");
+// Using `any` for fs to accept both Node fs and lightning-fs promises API
+type FS = any;
 
 type CloneParams = {
   fs: FS;

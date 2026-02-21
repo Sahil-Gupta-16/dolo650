@@ -28,6 +28,9 @@ export default function AppTabs() {
           <TabTrigger name="explore" href="/explore" asChild>
             <TabButton>Explore</TabButton>
           </TabTrigger>
+          <TabTrigger name="git-test" href="/git-test" asChild>
+            <TabButton>Git Test</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>
