@@ -1,9 +1,87 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
+import { statusMatrix } from '@repo/gitlib';
 
-export default function ChangesTab({ files }: { files: any[] }) {
+type ChangeFile = { id: string; name: string; status: string; added: number; removed: number; path: string; color: string; };
+
+export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (msg: string) => void }) {
+  const [commitMsg, setCommitMsg] = React.useState('');
+  const [files, setFiles] = useState<ChangeFile[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchChanges = async () => {
+      try {
+        const matrix = await statusMatrix({ fs: repo.fs, dir: repo.dir });
+        /*
+          matrix rows: [filepath, headStatus, workdirStatus, stageStatus]
+          Status mappings:
+          Untracked: [0, 2, 0]
+          Modified (unstaged): [1, 2, 1]
+          Modified (staged): [1, 2, 2] or [1, 1, 2]
+          Added (staged): [0, 2, 2] or [0, 1, 2]
+          Deleted (unstaged): [1, 0, 1]
+          Deleted (staged): [1, 0, 0]
+        */
+        const changes: ChangeFile[] = [];
+        matrix.forEach((row, i) => {
+          const [filepath, head, workdir, stage] = row;
+          if (head === 1 && workdir === 1 && stage === 1) return; // Unmodified
+
+          let status = 'Unknown';
+          let color = Palette.textSecondary;
+
+          // Untracked
+          if (head === 0 && workdir === 2 && stage === 0) {
+            status = 'Untracked';
+            color = Palette.textSecondary;
+          }
+          // Modified (unstaged)
+          else if (head === 1 && workdir === 2 && stage === 1) {
+            status = 'Modified';
+            color = Palette.modified;
+          }
+          // Deleted (unstaged)
+          else if (head === 1 && workdir === 0 && stage === 1) {
+            status = 'Deleted';
+            color = '#ff7b72';
+          }
+          // Any staged change
+          else if (stage !== head) {
+            status = 'Staged';
+            color = Palette.added;
+          }
+
+          if (status !== 'Unknown') {
+            const name = (filepath as string).split('/').pop() || filepath as string;
+            changes.push({
+              id: String(i),
+              name,
+              status,
+              added: 0, // Diffs are complex without diff library
+              removed: 0,
+              path: filepath as string,
+              color
+            });
+          }
+        });
+
+        if (isMounted) {
+          setFiles(changes);
+        }
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+    fetchChanges();
+    return () => { isMounted = false; };
+  }, [repo]);
+
   // Aggregate stats
   const totalAdded = files.reduce((acc, f) => acc + (f.added || 0), 0);
   const totalRemoved = files.reduce((acc, f) => acc + (f.removed || 0), 0);
@@ -45,9 +123,24 @@ export default function ChangesTab({ files }: { files: any[] }) {
       {/* Commit Box */}
       <View style={styles.commitBox}>
         <View style={styles.commitInputWrapper}>
-          <Text style={styles.commitInputPlaceholder}>Write a commit message...</Text>
+          <Text style={styles.commitInputPlaceholder}>{/* Keep input styling */}</Text>
+          <TextInput 
+            style={{ color: Palette.textPrimary, flex: 1, position: 'absolute', top: 0, bottom: 0, left: 12, right: 12 }}
+            placeholder="Write a commit message..."
+            placeholderTextColor={Palette.textSecondary}
+            value={commitMsg}
+            onChangeText={setCommitMsg}
+          />
         </View>
-        <TouchableOpacity style={styles.commitBtn}>
+        <TouchableOpacity 
+          style={styles.commitBtn} 
+          onPress={() => {
+            if (onCommit && commitMsg.trim()) {
+              onCommit(commitMsg.trim());
+              setCommitMsg('');
+            }
+          }}
+        >
           <Text style={styles.commitBtnText}>Commit</Text>
         </TouchableOpacity>
       </View>

@@ -1,30 +1,107 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, FadeInRight, FadeInUp, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
+
+import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
+import { clone, add, commit, push } from '@repo/gitlib';
 
 import NewRepo from '../features/NewRepo';
 import P2PSharing from '../features/p2psharig';
 import ImportRepo from '../features/clonerepo';
 import FolderScreen from '../folderstruct/folderscreen';
 
-// Expanded simulated data representing your technical plan [cite: 92, 144]
-const REPO_DATA = [
-  { id: '1', name: "GitLane/gitlane-monorepo", branch: "main", status: "clean", lastCommit: "users/bammit 2 hours ago", path: "users/banana-ai/projects", color: '#58a6ff' },
-  { id: '2', name: "Banana-AI/prompt-library", branch: "dev", status: "modified", lastCommit: "Last commit 2 hours ago", path: "dev", color: '#d29922' },
-  { id: '3', name: "GitLane-docs", branch: "master", status: "modified", lastCommit: "Last commit 2 hours ago", path: "", color: '#bc8cff' },
-  { id: '4', name: "GitLane-website", branch: "staging", status: "clean", lastCommit: "Last commit 2 hours ago", path: "", color: '#7ee787' },
-  { id: '5', name: "Local/Compiler-Lab", branch: "lab-4", status: "modified", lastCommit: "Add syntax analyzer", path: "src/parser", color: '#ff7b72' },
-  { id: '6', name: "OS/Shell-Project", branch: "main", status: "clean", lastCommit: "Implement pipes", path: "bin/", color: '#58a6ff' },
-];
-
 export default function GitLaneHome() {
   const insets = useSafeAreaInsets();
   const [isFabOpen, setIsFabOpen] = useState(false);
+  const [repos, setRepos] = useState<any[]>([]);
   const [activeModal, setActiveModal] = useState<'p2p' | 'clone' | 'new' | null>(null);
   const [selectedRepo, setSelectedRepo] = useState<any>(null);
+
+  const loadRepos = useCallback(() => {
+    try {
+      const dirNames = listRepos();
+      const loadedRepos = dirNames.map((name, index) => ({
+        id: String(index),
+        name: name,
+        branch: "main",
+        status: "clean",
+        lastCommit: "Just now",
+        path: `users/gitlane/${name}`,
+        color: '#58a6ff'
+      }));
+      setRepos(loadedRepos);
+    } catch (e) {
+      console.error("Failed to load repos", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRepos();
+  }, [loadRepos]);
+
+  const handleCreateRepo = async (name: string) => {
+    try {
+      createRepo(name);
+      loadRepos();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleCloneRepo = async (url: string) => {
+    try {
+      const parts = url.split('/');
+      let name = parts[parts.length - 1].replace('.git', '');
+      const repo = createRepo(name);
+      await clone({ fs: repo.fs, dir: repo.dir, url });
+      loadRepos();
+    } catch (e) {
+      console.error(e);
+      throw e; // throw to ui
+    }
+  };
+
+  const handleCommitRepo = async (repoName: string, message: string) => {
+    try {
+      const repo = getRepo(repoName);
+      await add({ fs: repo.fs, dir: repo.dir });
+      await commit({
+        fs: repo.fs,
+        dir: repo.dir,
+        message,
+        author: { name: 'gitlane', email: 'test@gitlane.dev' },
+      });
+      loadRepos();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handlePushRepo = async (repoName: string) => {
+    try {
+      const repo = getRepo(repoName);
+      await push({
+        fs: repo.fs,
+        dir: repo.dir,
+        onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleDeleteRepo = (repoName: string) => {
+    try {
+      deleteRepo(repoName);
+      setSelectedRepo(null);
+      loadRepos();
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   // Toggle helper to prevent accidental double-taps
   const toggleFab = () => setIsFabOpen(!isFabOpen);
@@ -35,7 +112,15 @@ export default function GitLaneHome() {
   };
 
   if (selectedRepo) {
-    return <FolderScreen repo={selectedRepo} onBack={() => setSelectedRepo(null)} />;
+    return (
+      <FolderScreen 
+        repo={selectedRepo} 
+        onBack={() => setSelectedRepo(null)}
+        onCommit={(msg: string) => handleCommitRepo(selectedRepo.name, msg)}
+        onPush={() => handlePushRepo(selectedRepo.name)}
+        onDelete={() => handleDeleteRepo(selectedRepo.name)}
+      />
+    );
   }
 
   return (
@@ -72,7 +157,7 @@ export default function GitLaneHome() {
         {/* 3. Repo List [cite: 148] */}
         <Text style={styles.sectionLabel}>RECENT REPOSITORIES</Text>
         
-        {REPO_DATA.map((repo, index) => (
+        {repos.map((repo, index) => (
           <Animated.View 
             key={repo.id} 
             entering={FadeInDown.delay(100 * index).duration(600)}
@@ -137,8 +222,8 @@ export default function GitLaneHome() {
 
       {/* Modals */}
       <P2PSharing visible={activeModal === 'p2p'} onClose={() => setActiveModal(null)} />
-      <ImportRepo visible={activeModal === 'clone'} onClose={() => setActiveModal(null)} />
-      <NewRepo visible={activeModal === 'new'} onClose={() => setActiveModal(null)} />
+      <ImportRepo visible={activeModal === 'clone'} onClose={() => setActiveModal(null)} onClone={handleCloneRepo} />
+      <NewRepo visible={activeModal === 'new'} onClose={() => setActiveModal(null)} onCreate={handleCreateRepo} />
     </View>
   );
 }

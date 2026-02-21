@@ -1,10 +1,26 @@
-import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { Palette } from '../../../Theme';
 
-export default function ImportRepo({ visible, onClose }: { visible?: boolean, onClose?: () => void }) {
+export default function ImportRepo({ visible, onClose, onClone }: { visible?: boolean, onClose?: () => void, onClone?: (url: string) => void }) {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const handleClone = async () => {
+    if (url && onClone) {
+      setBusy(true);
+      try {
+        await onClone(url);
+        setUrl('');
+        if (onClose) onClose();
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
   return (
     <Modal visible={visible} transparent={true} animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -25,10 +41,19 @@ export default function ImportRepo({ visible, onClose }: { visible?: boolean, on
             placeholder="git@github.com:user/repo.git"
             placeholderTextColor={Palette.textSecondary}
             keyboardAppearance="dark"
+            value={url}
+            onChangeText={setUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
           />
 
-          <TouchableOpacity style={styles.primaryButton} onPress={onClose}>
-            <Text style={styles.buttonText}>Import Repository</Text>
+          <TouchableOpacity style={styles.primaryButton} onPress={handleClone} disabled={busy}>
+            {busy ? (
+              <ActivityIndicator color={Palette.textOnAction} />
+            ) : (
+              <Text style={styles.buttonText}>Import Repository</Text>
+            )}
           </TouchableOpacity>
         </Animated.View>
       </View>

@@ -8,33 +8,29 @@ import ChangesTab from './changescomp';
 import FolderStructureTab from './foldercomp';
 import CommitHistoryTab from './comithistorycompo';
 
-// Simulated repo data
-const MOCK_FILES = [
-  { id: '1', name: 'src/logic.py', status: 'Staged', added: 12, removed: 3, path: 'src/logic.py', color: Palette.added },
-  { id: '2', name: 'src/styles.css', status: 'Modified', added: 12, removed: 3, path: 'src/styles.css', color: Palette.modified },
-  { id: '3', name: 'public/old/html', status: 'Deleted', added: 12, removed: 3, path: 'troubles-file.py', color: '#ff7b72' },
-  { id: '4', name: 'untracked-file.py', status: 'Untracked', added: 12, removed: 3, path: 'treb/publicr-files', color: Palette.textSecondary },
-];
+import { getRepo } from '@repo/repo-fs';
 
-const MOCK_FOLDER_DATA = [
-  { id: '1', icon: 'account-multiple', name: 'src', subtitle: 'Last commit message • 3d ago', size: '2.5 KB' },
-  { id: '2', icon: 'folder', name: 'src', subtitle: 'Last commit message • 3d ago' },
-  { id: '3', icon: 'file-document-outline', name: 'docs', subtitle: 'Last commit message • 3d ago' },
-  { id: '4', icon: 'folder', name: '.github', subtitle: 'Last commit message • 3d ago' },
-  { id: '5', icon: 'cube-outline', name: 'READEM.md', subtitle: '.githcpy' },
-  { id: '6', icon: 'github', name: 'READEM.md', subtitle: 'Last commit message • 3d ago' },
-];
+// Using real data fetched in tab components
 
-const MOCK_COMMITS_DATA = [
-  { id: '1', msg: 'feat: Implement new authentcation flow', author: 'Sahil', timeAgo: '2h ago', hash: 'a1B2c3D', badges: ['main'], isLatest: true },
-  { id: '2', msg: 'feat: Implement new authentcation flow', author: 'Sahil', timeAgo: '2h ago', hash: 'a1B2c3D', badges: [] },
-  { id: '3', msg: 'feat: Implement new authentcation flow', author: 'Sahil', timeAgo: '2h ago', hash: 'a1B2c3D', badges: ['zio'] },
-  { id: '4', msg: 'feat: Implement new authentcation flow', author: 'Sahil', timeAgo: '2h ago', hash: 'a1B2c3D', badges: [] },
-];
+export default function FolderScreen({ 
 
-export default function FolderScreen({ repo, onBack }: { repo: any, onBack: () => void }) {
+  repo, 
+  onBack,
+  onCommit,
+  onPush,
+  onDelete
+}: { 
+  repo: any, 
+  onBack: () => void,
+  onCommit?: (msg: string) => void,
+  onPush?: () => void,
+  onDelete?: () => void
+}) {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState('Changes');
+
+  const fullRepo = getRepo(repo.name);
+  const repoData = { ...repo, fs: fullRepo.fs, dir: fullRepo.dir };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -50,6 +46,20 @@ export default function FolderScreen({ repo, onBack }: { repo: any, onBack: () =
             <Text style={styles.branchText}>{repo.branch}</Text>
           </View>
         </View>
+        
+        {/* Actions Menu */}
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          {onPush && (
+            <TouchableOpacity onPress={onPush} style={styles.actionBtn}>
+              <MaterialCommunityIcons name="cloud-upload" size={22} color={Palette.textPrimary} />
+            </TouchableOpacity>
+          )}
+          {onDelete && (
+            <TouchableOpacity onPress={onDelete} style={styles.actionBtn}>
+              <MaterialCommunityIcons name="delete" size={22} color="#ff7b72" />
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
       <Text style={styles.commitSubtitle}>Last commit: {repo.lastCommit}</Text>
 
@@ -64,9 +74,9 @@ export default function FolderScreen({ repo, onBack }: { repo: any, onBack: () =
 
       {/* Tab Content */}
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {activeTab === 'Changes' && <ChangesTab files={MOCK_FILES} />}
-        {activeTab === 'Folder Structure' && <FolderStructureTab repoName={repo.name} folderData={MOCK_FOLDER_DATA} />}
-        {activeTab === 'Commit History' && <CommitHistoryTab branch={repo.branch} commits={MOCK_COMMITS_DATA} />}
+        {activeTab === 'Folder Structure' && <FolderStructureTab repo={repoData} />}
+        {activeTab === 'Changes' && <ChangesTab repo={repoData} onCommit={onCommit} />}
+        {activeTab === 'Commit History' && <CommitHistoryTab repo={repoData} />}
       </ScrollView>
     </View>
   );
@@ -80,6 +90,7 @@ const styles = StyleSheet.create({
   headerTitle: { color: Palette.textPrimary, fontSize: 24, fontWeight: '800', marginRight: 12 },
   branchBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.surface, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: Palette.border },
   branchText: { color: Palette.textSecondary, fontSize: 13, marginLeft: 4, fontWeight: '600', fontFamily: Typography.mono },
+  actionBtn: { padding: 6, backgroundColor: Palette.surface, borderRadius: 12, borderWidth: 1, borderColor: Palette.border },
   commitSubtitle: { color: Palette.textSecondary, fontSize: 14, paddingHorizontal: 20, marginBottom: 20 },
   
   tabContainer: { flexDirection: 'row', paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: Palette.border, marginBottom: 20 },

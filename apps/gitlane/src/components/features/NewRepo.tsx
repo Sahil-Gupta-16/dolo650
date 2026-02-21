@@ -4,9 +4,16 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { Palette } from '../../../Theme';
 
-export default function NewRepo({ visible, onClose }: { visible?: boolean, onClose?: () => void }) {
-  const [initReadme, setInitReadme] = useState(true);
-  const [isPrivate, setIsPrivate] = useState(false);
+export default function NewRepo({ visible, onClose, onCreate }: { visible?: boolean, onClose?: () => void, onCreate?: (name: string) => void }) {
+  const [repoName, setRepoName] = useState('');
+
+  const handleCreate = () => {
+    if (repoName && onCreate) {
+      onCreate(repoName);
+      setRepoName('');
+      if (onClose) onClose();
+    }
+  };
 
   return (
     <Modal visible={visible} transparent={true} animationType="fade" onRequestClose={onClose}>
@@ -22,6 +29,10 @@ export default function NewRepo({ visible, onClose }: { visible?: boolean, onClo
             style={styles.input} 
             placeholder="my-new-project" 
             placeholderTextColor={Palette.textSecondary} 
+            value={repoName}
+            onChangeText={setRepoName}
+            autoCapitalize="none"
+            autoCorrect={false}
           />
 
           <Text style={styles.label}>Path</Text>
@@ -32,7 +43,7 @@ export default function NewRepo({ visible, onClose }: { visible?: boolean, onClo
           />
 
 
-          <TouchableOpacity style={styles.primaryButton} onPress={onClose}>
+          <TouchableOpacity style={styles.primaryButton} onPress={handleCreate}>
             <Text style={styles.buttonText}>Create Repository</Text>
           </TouchableOpacity>
         </Animated.View>
