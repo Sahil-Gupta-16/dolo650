@@ -19,7 +19,7 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 import * as git from 'isomorphic-git';
 import { startHosting, useScanSession, HostResult } from '@repo/p2p';
-import { clone, pull, push, add, commit, status, log } from '@repo/gitlib';
+import { clone, pull, push, add, commit } from '@repo/gitlib';
 
 // ─── Tiny in-memory FS ────────────────────────────────────────────────────────
 

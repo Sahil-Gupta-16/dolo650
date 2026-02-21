@@ -1,16 +1,13 @@
-import '@/global'; // must be first — sets Buffer polyfill before any lib code runs
+import '@/global';
 
 import React from 'react';
 import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
+import { Stack } from 'expo-router';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
 
-/**
- * GitLane Professional Theme Definition
- * High-performance, low-strain palette for mobile Git operations.
- */
 const GitLaneTheme = {
   ...DarkTheme,
   colors: {
@@ -24,15 +21,15 @@ const GitLaneTheme = {
   },
 };
 
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-
-export default function TabLayout() {
+export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={GitLaneTheme}>
         <StatusBar style="light" />
         <AnimatedSplashOverlay />
-        <AppTabs />
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+        </Stack>
       </ThemeProvider>
     </GestureHandlerRootView>
   );

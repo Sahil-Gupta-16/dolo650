@@ -1,4 +1,4 @@
-import '../polyfills';
+import '../../polyfills';
 import React, { useRef, useState, useCallback } from 'react';
 import { ScrollView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
