@@ -400,7 +400,7 @@ export default function GitLaneHome() {
       </View>
 
       {/* Modals */}
-      <P2PSharing visible={activeModal === 'p2p'} onClose={() => setActiveModal(null)} />
+      <P2PSharing visible={activeModal === 'p2p'} onClose={() => setActiveModal(null)} onRepoCloned={() => loadRepos()} />
       <ImportRepo visible={activeModal === 'clone'} onClose={() => setActiveModal(null)} onClone={handleCloneRepo} />
       <NewRepo visible={activeModal === 'new'} onClose={() => setActiveModal(null)} onCreate={handleCreateRepo} />
       <ProfileModal
