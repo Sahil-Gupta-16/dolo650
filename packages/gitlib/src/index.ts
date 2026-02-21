@@ -15,6 +15,7 @@ type CloneParams = {
 type AddParams = {
   fs: FS;
   dir: string;
+  filepath?: string; // either filepath or . for all
 };
 
 type CommitParams = {
@@ -79,4 +80,16 @@ export async function push({ fs, dir, remote, branch, onAuth }: PushParams) {
     ref: branch,
     onAuth,
   });
+}
+
+export async function log(args: LogParams) {
+  return git.log(args);
+}
+
+export async function statusMatrix(args: StatusMatrixParams) {
+  return git.statusMatrix(args);
+}
+
+export async function remove({ fs, dir, filepath }: { fs: FS; dir: string; filepath: string }) {
+  return git.remove({ fs, dir, filepath });
 }
