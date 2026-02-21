@@ -37,11 +37,17 @@ function makeMemFS() {
       return enc === 'utf8' ? Buffer.from(e.content).toString('utf8') : Buffer.from(e.content);
     },
     async writeFile(path: string, data: any): Promise<void> {
-      const content: Uint8Array =
-        typeof data === 'string' ? Buffer.from(data, 'utf8') :
-          data instanceof Uint8Array ? data :
-            Buffer.from(data);
-      store.set(norm(path), { type: 'file', content, mode: 0o100644 });
+      const p = norm(path);
+      let content: Uint8Array;
+      if (typeof data === 'string') {
+        content = Buffer.from(data, 'utf8');
+      } else if (data && (data instanceof Uint8Array || data.buffer instanceof ArrayBuffer)) {
+        content = new Uint8Array(data.length);
+        for (let i = 0; i < data.length; i++) content[i] = data[i];
+      } else {
+        content = Buffer.from(data);
+      }
+      store.set(p, { type: 'file', content, mode: 0o100644 });
     },
     async mkdir(path: string): Promise<void> {
       const p = norm(path);

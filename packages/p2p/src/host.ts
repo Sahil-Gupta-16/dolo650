@@ -8,11 +8,15 @@
  *
  * Usage:
  *   import * as git from 'isomorphic-git';
- *   import FS from '@isomorphic-git/lightning-fs';
- *   const fs = new FS('myapp');
+ *   import { createRepo } from '@repo/repo-fs';
  *
- *   const { url, stop } = await startHosting({ git, fs, dir: '/myrepo', name: 'myrepo' });
+ *   const { fs, dir } = createRepo('myrepo');
+ *   const { url, stop } = await startHosting({ git, fs, dir, name: 'myrepo' });
  *   // share `url` via QR code; call stop() when done
+ *
+ * Supported operations:
+ *   - clone / fetch  (git-upload-pack)
+ *   - push           (git-receive-pack)
  *
  * Dependencies (native — must be in the app's package.json for autolinking):
  *   react-native-tcp-socket
@@ -25,10 +29,8 @@ import TcpSocket from 'react-native-tcp-socket';
 import NetInfo from '@react-native-community/netinfo';
 // @ts-ignore – no bundled types
 import { NetworkInfo } from 'react-native-network-info';
-import * as pako from 'pako';
-// @ts-ignore
-import sha1 from 'js-sha1';
 
+const TAG = '[GitLane/host]';
 const PORT = 7878;
 const ANDROID_HOTSPOT_FALLBACK = '192.168.43.1';
 
@@ -59,32 +61,32 @@ export interface HostResult {
   hotspotNote: string | null;
 }
 
-// ─── Git object types ─────────────────────────────────────────────────────────
-
-type GitType = 'commit' | 'tree' | 'blob' | 'tag';
-const TYPE_ID: Record<GitType, number> = { commit: 1, tree: 2, blob: 3, tag: 4 };
-const ID_TYPE: Record<number, GitType> = { 1: 'commit', 2: 'tree', 3: 'blob', 4: 'tag' };
-
 // ─── Network ──────────────────────────────────────────────────────────────────
 
 async function getLocalIP(): Promise<{ ip: string; hotspotNote: string | null }> {
+  console.log(`${TAG} getLocalIP: platform=${Platform.OS}`);
+
   if (Platform.OS === 'android') {
     let ip: string | null = null;
 
-    // react-native-network-info reads directly from the NIC — more reliable than NetInfo on Android 11+
-    try { ip = await NetworkInfo.getIPV4Address(); } catch { /* not linked */ }
+    try {
+      ip = await NetworkInfo.getIPV4Address();
+      console.log(`${TAG} getLocalIP: NetworkInfo.getIPV4Address() = ${ip}`);
+    } catch (e) {
+      console.log(`${TAG} getLocalIP: NetworkInfo not linked, trying NetInfo`);
+    }
 
-    // NetInfo fallback
     if (!ip) {
       const state = await NetInfo.fetch('wifi');
       ip = state.details && 'ipAddress' in state.details
         ? (state.details.ipAddress as string | null)
         : null;
+      console.log(`${TAG} getLocalIP: NetInfo wifi ipAddress = ${ip}`);
     }
 
     if (ip) return { ip, hotspotNote: null };
 
-    // Hotspot not active yet — use well-known fallback and warn user
+    console.warn(`${TAG} getLocalIP: no IP found, using hotspot fallback ${ANDROID_HOTSPOT_FALLBACK}`);
     return {
       ip: ANDROID_HOTSPOT_FALLBACK,
       hotspotNote:
@@ -98,6 +100,7 @@ async function getLocalIP(): Promise<{ ip: string; hotspotNote: string | null }>
   const ip = state.details && 'ipAddress' in state.details
     ? (state.details.ipAddress as string | null)
     : null;
+  console.log(`${TAG} getLocalIP: iOS NetInfo wifi ipAddress = ${ip}`);
 
   if (ip) {
     return {
@@ -118,158 +121,26 @@ function pktLine(data: string | Uint8Array): Buffer {
 
 const FLUSH = Buffer.from('0000', 'ascii');
 
-// ─── Packfile builder ─────────────────────────────────────────────────────────
-
-function encodeTypeSize(type: number, size: number): Buffer {
-  const bytes: number[] = [];
-  let first = ((type & 7) << 4) | (size & 0xf);
-  size >>>= 4;
-  if (size) first |= 0x80;
-  bytes.push(first);
-  while (size) {
-    let b = size & 0x7f;
-    size >>>= 7;
-    if (size) b |= 0x80;
-    bytes.push(b);
-  }
-  return Buffer.from(bytes);
-}
-
-async function buildPackfile(
-  git: HostOptions['git'],
-  fs: any,
-  dir: string,
-  tips: string[],
-): Promise<Buffer> {
-  // BFS to collect all reachable objects.
-  // isomorphic-git parsed shapes:
-  //   commit → { tree: string, parent: string[], ... }
-  //   tree   → TreeEntry[]  (the array IS obj.object, not obj.object.entries)
-  //   tag    → { object: string, type: string, tag: string, ... }
-  const objects = new Map<string, GitType>();
-  const queue = [...tips];
-  while (queue.length) {
-    const oid = queue.shift()!;
-    if (objects.has(oid)) continue;
-    let obj: any;
-    try { obj = await git.readObject({ fs, dir, oid, format: 'parsed' }); } catch { continue; }
-    objects.set(oid, obj.type);
-    if (obj.type === 'commit') {
-      if (obj.object.tree) queue.push(obj.object.tree);
-      // parent is string[] (may be empty for root commits)
-      for (const p of (obj.object.parent ?? [])) queue.push(p);
-    } else if (obj.type === 'tree') {
-      // obj.object is the array of tree entries directly
-      for (const e of (Array.isArray(obj.object) ? obj.object : [])) {
-        if (e.oid) queue.push(e.oid);
-      }
-    } else if (obj.type === 'tag') {
-      // obj.object.object is the SHA the tag points to
-      if (obj.object?.object) queue.push(obj.object.object);
-    }
-  }
-
-  // Build pack body
-  const chunks: Buffer[] = [];
-  for (const [oid, type] of objects) {
-    const { object: raw } = (await git.readObject({ fs, dir, oid, format: 'content' })) as any;
-    const content: Buffer = raw instanceof Uint8Array ? Buffer.from(raw) : Buffer.from(raw);
-    chunks.push(encodeTypeSize(TYPE_ID[type], content.length));
-    chunks.push(Buffer.from(pako.deflate(content, { level: 6 })));
-  }
-
-  const header = Buffer.alloc(12);
-  header.write('PACK', 0, 'ascii');
-  header.writeUInt32BE(2, 4);
-  header.writeUInt32BE(objects.size, 8);
-
-  const body = Buffer.concat([header, ...chunks]);
-  const checksum = Buffer.from((sha1 as any).array(body));
-  return Buffer.concat([body, checksum]);
-}
-
-// ─── Packfile parser (receive-pack) ───────────────────────────────────────────
-
-function decodeTypeSize(buf: Buffer, offset: number): { type: number; size: number; next: number } {
-  let byte = buf[offset++];
-  const type = (byte >> 4) & 7;
-  let size = byte & 0xf;
-  let shift = 4;
-  while (byte & 0x80) {
-    byte = buf[offset++];
-    size |= (byte & 0x7f) << shift;
-    shift += 7;
-  }
-  return { type, size, next: offset };
-}
-
-
-async function unpackObjects(git: HostOptions['git'], fs: any, dir: string, pack: Buffer): Promise<void> {
-  if (pack.length < 12) return;
-  if (pack.slice(0, 4).toString('ascii') !== 'PACK') throw new Error('Invalid packfile magic');
-  const count = pack.readUInt32BE(8);
-  let offset = 12;
-
-  for (let i = 0; i < count; i++) {
-    const { type, size, next } = decodeTypeSize(pack, offset);
-    offset = next;
-
-    // Copy bytes one-by-one into a fresh ArrayBuffer.
-    // React Native Buffer polyfill + pako have view/byteOffset issues.
-    const len = pack.length - offset;
-    const fresh = new Uint8Array(len);
-    for (let j = 0; j < len; j++) {
-      fresh[j] = pack[offset + j];
-    }
-    console.log(`[GitLane/host] unpack obj ${i}: type=${type} size=${size} offset=${offset} first6=${Buffer.from(fresh.slice(0, 6)).toString('hex')}`);
-
-    // Use pako.inflate one-shot (not streaming API — has bugs on Hermes).
-    // This decompresses the entire input but stops at Z_STREAM_END.
-    let data: Uint8Array;
-    try {
-      data = pako.inflate(fresh);
-    } catch (e: any) {
-      // If standard zlib inflate fails, try raw deflate (skip 2-byte zlib header)
-      console.log(`[GitLane/host] zlib inflate failed, trying raw deflate: ${e.message}`);
-      const rawInput = new Uint8Array(len - 2);
-      for (let j = 0; j < rawInput.length; j++) {
-        rawInput[j] = pack[offset + 2 + j];
-      }
-      data = pako.inflateRaw(rawInput);
-    }
-    console.log(`[GitLane/host] unpack obj ${i}: decompressed ${data.length} bytes`);
-
-    // Advance offset: re-deflate the data to find the compressed size,
-    // then add 2 (zlib header) + 4 (adler32 checksum) for zlib framing.
-    const recompressed = pako.deflate(data);
-    offset += recompressed.length;
-    console.log(`[GitLane/host] unpack obj ${i}: recompressed=${recompressed.length} new offset=${offset}`);
-
-    const buf = Buffer.from(data);
-    if (type >= 1 && type <= 4) {
-      await git.writeObject({ fs, dir, type: ID_TYPE[type], object: buf, format: 'content' } as any);
-    } else {
-      console.warn(`[GitLane/host] Skipping unsupported delta object type ${type}`);
-    }
-  }
-}
-
-
-
-
 // ─── HTTP helpers ─────────────────────────────────────────────────────────────
 
-function httpResponse(status: number, text: string, headers: Record<string, string>, body: Buffer): Buffer {
+function httpResponse(
+  status: number,
+  text: string,
+  headers: Record<string, string>,
+  body: Buffer,
+): Buffer {
   const h = {
     'Cache-Control': 'no-cache',
     'Connection': 'close',
     'Content-Length': String(body.length),
     ...headers,
   };
-  const head = `HTTP/1.1 ${status} ${text}\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`;
+  const head =
+    `HTTP/1.1 ${status} ${text}\r\n` +
+    Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n') +
+    '\r\n\r\n';
   return Buffer.concat([Buffer.from(head, 'ascii'), body]);
 }
-
 
 // ─── Chunked transfer-encoding decoder ───────────────────────────────────────
 
@@ -277,28 +148,45 @@ function httpResponse(status: number, text: string, headers: Record<string, stri
  * git push uses Transfer-Encoding: chunked (not Content-Length).
  * Each chunk on the wire looks like:  <hex-size>\r\n<data>\r\n
  * The final chunk is:                 0\r\n\r\n
- * We must strip the chunk framing before handing the body to the git handlers.
  */
 function decodeChunked(raw: Buffer): { body: Buffer; complete: boolean } {
+  console.log(`${TAG} decodeChunked: raw.length=${raw.length}`);
   const chunks: Buffer[] = [];
   let offset = 0;
+  let chunkCount = 0;
 
   while (offset < raw.length) {
     const lineEnd = raw.indexOf('\r\n', offset);
-    if (lineEnd === -1) return { body: Buffer.concat(chunks), complete: false }; // need more data
+    if (lineEnd === -1) {
+      console.log(`${TAG} decodeChunked: no \\r\\n found at offset=${offset}, need more data`);
+      return { body: Buffer.concat(chunks), complete: false };
+    }
 
     const sizeLine = raw.slice(offset, lineEnd).toString('ascii').split(';')[0].trim();
     const chunkSize = parseInt(sizeLine, 16);
-    if (isNaN(chunkSize)) return { body: Buffer.concat(chunks), complete: false };
 
-    if (chunkSize === 0) return { body: Buffer.concat(chunks), complete: true }; // terminal chunk
+    if (isNaN(chunkSize)) {
+      console.warn(`${TAG} decodeChunked: invalid chunk size "${sizeLine}" at offset=${offset}`);
+      return { body: Buffer.concat(chunks), complete: false };
+    }
+
+    if (chunkSize === 0) {
+      console.log(`${TAG} decodeChunked: terminal chunk found, total chunks=${chunkCount}, total bytes=${chunks.reduce((a, c) => a + c.length, 0)}`);
+      return { body: Buffer.concat(chunks), complete: true };
+    }
 
     const dataStart = lineEnd + 2;
     const dataEnd = dataStart + chunkSize;
-    if (dataEnd + 2 > raw.length) return { body: Buffer.concat(chunks), complete: false }; // partial chunk
+
+    if (dataEnd + 2 > raw.length) {
+      console.log(`${TAG} decodeChunked: partial chunk at offset=${offset}, chunkSize=${chunkSize}, have=${raw.length - dataStart} bytes`);
+      return { body: Buffer.concat(chunks), complete: false };
+    }
 
     chunks.push(raw.slice(dataStart, dataEnd));
-    offset = dataEnd + 2; // skip data + trailing \r\n
+    chunkCount++;
+    offset = dataEnd + 2;
+    console.log(`${TAG} decodeChunked: chunk[${chunkCount}] size=${chunkSize} offset now=${offset}`);
   }
 
   return { body: Buffer.concat(chunks), complete: false };
@@ -317,7 +205,10 @@ interface ParsedRequest {
 
 function parseHTTP(raw: Buffer): ParsedRequest | null {
   const sep = raw.indexOf('\r\n\r\n');
-  if (sep === -1) return null;
+  if (sep === -1) {
+    console.log(`${TAG} parseHTTP: no header terminator yet, buffering...`);
+    return null;
+  }
 
   const headerSection = raw.slice(0, sep).toString('ascii');
   const lines = headerSection.split('\r\n');
@@ -337,139 +228,370 @@ function parseHTTP(raw: Buffer): ParsedRequest | null {
   }
 
   const rawBody = raw.slice(sep + 4);
-
-  // Chunked transfer encoding (used by git push)
   const te = (headers['transfer-encoding'] ?? '').toLowerCase();
-  console.log('[GitLane/host] parseHTTP transfer-encoding:', JSON.stringify(te), 'content-length:', headers['content-length']);
+  const cl = headers['content-length'];
+
+  console.log(`${TAG} parseHTTP: ${method} ${path} | transfer-encoding="${te}" content-length=${cl ?? 'none'} rawBody=${rawBody.length}b`);
+
   if (te.includes('chunked')) {
-    console.log('[GitLane/host] Decoding chunked body, raw length:', rawBody.length);
     const { body, complete } = decodeChunked(rawBody);
-    console.log('[GitLane/host] Chunked decoded body length:', body.length, 'complete:', complete);
+    console.log(`${TAG} parseHTTP: chunked decode → body=${body.length}b complete=${complete}`);
     return { method, path, query, headers, body, complete };
   }
 
-  // Regular Content-Length body
-  const contentLength = parseInt(headers['content-length'] ?? '0', 10);
-  const body = rawBody;
-  const complete = isNaN(contentLength) || body.length >= contentLength;
-
-  return { method, path, query, headers, body, complete };
+  const contentLength = parseInt(cl ?? '0', 10);
+  const complete = isNaN(contentLength) || rawBody.length >= contentLength;
+  console.log(`${TAG} parseHTTP: content-length=${contentLength} rawBody=${rawBody.length} complete=${complete}`);
+  return { method, path, query, headers, body: rawBody, complete };
 }
 
+// ─── Ref listing ──────────────────────────────────────────────────────────────
 
-
-// ─── Git route handlers ───────────────────────────────────────────────────────
-
-async function listRefs(git: HostOptions['git'], fs: any, dir: string) {
+async function listRefs(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+): Promise<Array<{ sha: string; ref: string }>> {
+  console.log(`${TAG} listRefs: dir=${dir}`);
   const refs: Array<{ sha: string; ref: string }> = [];
+
   try {
-    refs.push({ sha: await git.resolveRef({ fs, dir, ref: 'HEAD' }), ref: 'HEAD' });
-  } catch { /* empty repo */ }
-  for (const b of await git.listBranches({ fs, dir })) {
+    const sha = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+    refs.push({ sha, ref: 'HEAD' });
+    console.log(`${TAG} listRefs: HEAD → ${sha}`);
+  } catch (e) {
+    console.log(`${TAG} listRefs: HEAD not resolvable (empty repo?) — ${e}`);
+  }
+
+  const branches = await git.listBranches({ fs, dir });
+  console.log(`${TAG} listRefs: branches=${JSON.stringify(branches)}`);
+  for (const b of branches) {
     const sha = await git.resolveRef({ fs, dir, ref: b }).catch(() => null);
     if (sha) refs.push({ sha, ref: `refs/heads/${b}` });
   }
-  for (const t of await git.listTags({ fs, dir })) {
+
+  const tags = await git.listTags({ fs, dir });
+  console.log(`${TAG} listRefs: tags=${JSON.stringify(tags)}`);
+  for (const t of tags) {
     const sha = await git.resolveRef({ fs, dir, ref: t }).catch(() => null);
     if (sha) refs.push({ sha, ref: `refs/tags/${t}` });
   }
+
+  console.log(`${TAG} listRefs: total=${refs.length}`);
   return refs;
 }
 
-async function handleUploadPackInfo(git: HostOptions['git'], fs: any, dir: string): Promise<Buffer> {
-  console.log('[GitLane/host] GET info/refs upload-pack');
+// ─── Git route handlers ───────────────────────────────────────────────────────
+
+// GET /info/refs?service=git-upload-pack
+async function handleUploadPackInfo(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+): Promise<Buffer> {
+  console.log(`${TAG} handleUploadPackInfo: building ref advertisement`);
   const caps = 'side-band-64k ofs-delta no-progress agent=gitlane/1.0';
   const refs = await listRefs(git, fs, dir);
+
+  if (refs.length === 0) {
+    console.warn(`${TAG} handleUploadPackInfo: no refs — repo is empty`);
+    const body = Buffer.concat([
+      pktLine('# service=git-upload-pack\n'),
+      FLUSH,
+      pktLine(`${'0'.repeat(40)} capabilities\0${caps}\n`),
+      FLUSH,
+    ]);
+    return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-advertisement' }, body);
+  }
+
   const lines = refs.map((r, i) =>
-    pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`)
+    pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`),
   );
   const body = Buffer.concat([pktLine('# service=git-upload-pack\n'), FLUSH, ...lines, FLUSH]);
+  console.log(`${TAG} handleUploadPackInfo: advertised ${refs.length} refs, response=${body.length}b`);
   return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-advertisement' }, body);
 }
 
-async function handleUploadPack(git: HostOptions['git'], fs: any, dir: string, body: Buffer): Promise<Buffer> {
-  console.log('[GitLane/host] POST git-upload-pack');
-  const wants: string[] = [];
-  let i = 0;
-  while (i + 4 <= body.length) {
-    const len = parseInt(body.slice(i, i + 4).toString('ascii'), 16);
-    if (!len) break;
-    const line = body.slice(i + 4, i + len).toString().trim();
-    i += len;
-    if (line.startsWith('want ')) wants.push(line.slice(5, 45));
-    else if (line === 'done') break;
-  }
-  if (!wants.length) return httpResponse(400, 'Bad Request', {}, Buffer.from('no wants'));
+// Walk the full reachable object graph from the given tip OIDs.
+// packObjects only packs exactly the OIDs you give it — it does NOT walk
+// the graph itself — so we must collect commits + trees + blobs first.
+async function collectAllObjects(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+  tips: string[],
+): Promise<string[]> {
+  console.log(`${TAG} collectAllObjects: walking from ${tips.length} tip(s): ${tips}`);
+  const seen = new Set<string>();
+  const queue = [...tips];
 
-  const pack = await buildPackfile(git, fs, dir, wants);
-  const CHUNK = 65519;
-  const parts: Buffer[] = [pktLine('NAK\n')];
-  for (let o = 0; o < pack.length; o += CHUNK) {
-    parts.push(pktLine(Buffer.concat([Buffer.from([0x01]), pack.slice(o, o + CHUNK)])));
-  }
-  parts.push(FLUSH);
-  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-result' }, Buffer.concat(parts));
-}
+  while (queue.length > 0) {
+    const oid = queue.shift()!;
+    if (seen.has(oid)) continue;
+    seen.add(oid);
 
-async function handleReceivePackInfo(git: HostOptions['git'], fs: any, dir: string): Promise<Buffer> {
-  console.log('[GitLane/host] GET info/refs receive-pack');
-  const caps = 'delete-refs agent=gitlane/1.0';
-  const refs = await listRefs(git, fs, dir);
-  let lines: Buffer[];
-  if (refs.length === 0) {
-    lines = [pktLine(`${'0'.repeat(40)} capabilities\0${caps}\n`)];
-  } else {
-    lines = refs.map((r, i) => pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`));
-  }
-  const body = Buffer.concat([pktLine('# service=git-receive-pack\n'), FLUSH, ...lines, FLUSH]);
-  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-advertisement' }, body);
-}
+    let type: string;
+    try {
+      const obj = await git.readObject({ fs, dir, oid, format: 'parsed' });
+      type = obj.type;
+      console.log(`${TAG} collectAllObjects: oid=${oid.slice(0,7)} type=${type}`);
 
-async function handleReceivePack(git: HostOptions['git'], fs: any, dir: string, body: Buffer): Promise<Buffer> {
-  console.log('[GitLane/host] POST git-receive-pack');
-  console.log('[GitLane/host] body length:', body.length);
-  console.log('[GitLane/host] body first 60 bytes (hex):', body.slice(0, 60).toString('hex'));
-  console.log('[GitLane/host] body first 60 bytes (ascii):', body.slice(0, 60).toString('ascii').replace(/[^\x20-\x7e]/g, '.'));
-  const updates: Array<{ oldSha: string; newSha: string; ref: string }> = [];
-  let offset = 0;
-
-  // Parse ref-update commands
-  while (offset + 4 <= body.length) {
-    const lenHex = body.slice(offset, offset + 4).toString('ascii');
-    if (lenHex === '0000') { offset += 4; break; }
-    const len = parseInt(lenHex, 16);
-    if (isNaN(len) || len < 4) break;
-    const line = body.slice(offset + 4, offset + len).toString('utf8').trim().split('\0')[0];
-    offset += len;
-    const parts = line.split(' ');
-    if (parts.length >= 3) updates.push({ oldSha: parts[0], newSha: parts[1], ref: parts[2] });
-  }
-
-  console.log('[GitLane/host] parsed updates:', updates.length, updates);
-  console.log('[GitLane/host] packfile offset:', offset, 'remaining:', body.length - offset);
-  if (offset < body.length) {
-    const packSlice = body.slice(offset);
-    console.log('[GitLane/host] pack first 20 bytes (hex):', packSlice.slice(0, 20).toString('hex'));
-    console.log('[GitLane/host] pack first 4 bytes (ascii):', packSlice.slice(0, 4).toString('ascii'));
-  }
-
-  // Unpack the packfile that follows the commands
-  if (offset < body.length) {
-    await unpackObjects(git, fs, dir, body.slice(offset));
-  }
-
-  // Update refs
-  const ZERO = '0'.repeat(40);
-  for (const { newSha, ref } of updates) {
-    if (newSha === ZERO) {
-      await git.deleteRef({ fs, dir, ref }).catch(() => { });
-    } else {
-      await git.writeRef({ fs, dir, ref, value: newSha, force: true });
+      if (type === 'commit') {
+        // obj.object is CommitObject: { tree: string, parent: string[], ... }
+        const commit = obj.object as any;
+        queue.push(commit.tree);
+        for (const p of commit.parent ?? []) queue.push(p);
+      } else if (type === 'tree') {
+        // obj.object is TreeEntry[]: [{ oid, type, mode, path }, ...]
+        const entries = obj.object as any[];
+        for (const entry of entries) queue.push(entry.oid);
+      } else if (type === 'tag') {
+        // annotated tag — queue the tagged object
+        const tag = obj.object as any;
+        queue.push(tag.object);
+      }
+      // blobs: no children to queue
+    } catch (e: any) {
+      console.warn(`${TAG} collectAllObjects: failed to read oid=${oid.slice(0,7)}: ${e?.message}`);
     }
   }
 
-  const result = [pktLine('unpack ok\n'), ...updates.map(({ ref }) => pktLine(`ok ${ref}\n`)), FLUSH];
-  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-result' }, Buffer.concat(result));
+  console.log(`${TAG} collectAllObjects: total objects collected=${seen.size}`);
+  return Array.from(seen);
+}
+
+// POST /git-upload-pack  (clone / fetch — server sends packfile to client)
+async function handleUploadPack(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+  body: Buffer,
+): Promise<Buffer> {
+  console.log(`${TAG} handleUploadPack: body=${body.length}b`);
+
+  // Parse want lines from pkt-line stream
+  const wantSet = new Set<string>();
+  let i = 0;
+  while (i + 4 <= body.length) {
+    const lenHex = body.slice(i, i + 4).toString('ascii');
+    if (lenHex === '0000') { i += 4; break; }
+    const len = parseInt(lenHex, 16);
+    if (isNaN(len) || len < 4) { i += 4; continue; }
+    const line = body.slice(i + 4, i + len).toString().trim().split('\0')[0];
+    i += len;
+    if (line.startsWith('want ')) {
+      const oid = line.slice(5, 45);
+      wantSet.add(oid);
+      console.log(`${TAG} handleUploadPack: want ${oid}`);
+    } else if (line === 'done') {
+      console.log(`${TAG} handleUploadPack: client sent done`);
+      break;
+    } else {
+      console.log(`${TAG} handleUploadPack: pkt-line "${line}"`);
+    }
+  }
+
+  const wants = Array.from(wantSet);
+  if (!wants.length) {
+    console.warn(`${TAG} handleUploadPack: no wants received`);
+    return httpResponse(400, 'Bad Request', {}, Buffer.from('no wants'));
+  }
+
+  // Walk full reachable object graph — commits, trees, blobs
+  // packObjects does NOT do this walk itself; it packs only the exact OIDs given.
+  const allOids = await collectAllObjects(git, fs, dir, wants);
+  console.log(`${TAG} handleUploadPack: building packfile for ${allOids.length} objects`);
+
+  let packfile: Uint8Array;
+  try {
+    const result = await git.packObjects({ fs, dir, oids: allOids });
+    packfile = result.packfile!;
+    console.log(`${TAG} handleUploadPack: packObjects returned packfile=${packfile.length}b`);
+  } catch (e: any) {
+    console.error(`${TAG} handleUploadPack: packObjects failed: ${e?.message}`);
+    throw e;
+  }
+
+  // Wrap in side-band-64k pkt-lines (sideband 0x01 = pack data)
+  const CHUNK = 65519;
+  const parts: Buffer[] = [pktLine('NAK\n')];
+  let chunkCount = 0;
+  for (let o = 0; o < packfile.length; o += CHUNK) {
+    const slice = packfile.slice(o, o + CHUNK);
+    parts.push(pktLine(Buffer.concat([Buffer.from([0x01]), Buffer.from(slice)])));
+    chunkCount++;
+  }
+  parts.push(FLUSH);
+
+  const response = Buffer.concat(parts);
+  console.log(`${TAG} handleUploadPack: response=${response.length}b in ${chunkCount} chunk(s)`);
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-result' }, response);
+}
+
+// GET /info/refs?service=git-receive-pack
+async function handleReceivePackInfo(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+): Promise<Buffer> {
+  console.log(`${TAG} handleReceivePackInfo: building ref advertisement`);
+  const caps = 'delete-refs report-status agent=gitlane/1.0';
+  const refs = await listRefs(git, fs, dir);
+
+  let lines: Buffer[];
+  if (refs.length === 0) {
+    console.log(`${TAG} handleReceivePackInfo: empty repo — advertising zero-id capabilities`);
+    lines = [pktLine(`${'0'.repeat(40)} capabilities\0${caps}\n`)];
+  } else {
+    lines = refs.map((r, i) =>
+      pktLine(i === 0 ? `${r.sha} ${r.ref}\0${caps}\n` : `${r.sha} ${r.ref}\n`),
+    );
+  }
+
+  const body = Buffer.concat([pktLine('# service=git-receive-pack\n'), FLUSH, ...lines, FLUSH]);
+  console.log(`${TAG} handleReceivePackInfo: advertised ${refs.length} refs, response=${body.length}b`);
+  return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-advertisement' }, body);
+}
+
+// POST /git-receive-pack  (push — client sends packfile to server)
+async function handleReceivePack(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+  body: Buffer,
+): Promise<Buffer> {
+  console.log(`${TAG} handleReceivePack: body=${body.length}b`);
+  console.log(`${TAG} handleReceivePack: first 80 bytes hex: ${body.slice(0, 80).toString('hex')}`);
+  console.log(`${TAG} handleReceivePack: first 80 bytes ascii: ${body.slice(0, 80).toString('ascii').replace(/[^\x20-\x7e]/g, '.')}`);
+
+  // ── Step 1: Parse ref-update commands ──────────────────────────────────────
+  // Format per spec: PKT-LINE(old-id SP new-id SP refname NUL cap-list LF) ... FLUSH
+  const updates: Array<{ oldSha: string; newSha: string; ref: string }> = [];
+  let offset = 0;
+
+  console.log(`${TAG} handleReceivePack: parsing ref-update commands...`);
+  while (offset + 4 <= body.length) {
+    const lenHex = body.slice(offset, offset + 4).toString('ascii');
+    console.log(`${TAG} handleReceivePack: pkt-line lenHex="${lenHex}" at offset=${offset}`);
+
+    if (lenHex === '0000') {
+      console.log(`${TAG} handleReceivePack: FLUSH packet at offset=${offset}`);
+      offset += 4;
+      break;
+    }
+
+    const len = parseInt(lenHex, 16);
+    if (isNaN(len) || len < 4) {
+      console.warn(`${TAG} handleReceivePack: invalid pkt-line len "${lenHex}", stopping command parse`);
+      break;
+    }
+
+    const line = body.slice(offset + 4, offset + len).toString('utf8').trim().split('\0')[0];
+    console.log(`${TAG} handleReceivePack: command line="${line}"`);
+    offset += len;
+
+    const parts = line.split(' ');
+    if (parts.length >= 3) {
+      const [oldSha, newSha, ref] = parts;
+      updates.push({ oldSha, newSha, ref });
+      console.log(`${TAG} handleReceivePack: update ref=${ref} old=${oldSha.slice(0,7)} new=${newSha.slice(0,7)}`);
+    }
+  }
+
+  console.log(`${TAG} handleReceivePack: parsed ${updates.length} ref update(s), packfile starts at offset=${offset}`);
+  console.log(`${TAG} handleReceivePack: remaining bytes after commands=${body.length - offset}`);
+
+  if (updates.length === 0) {
+    console.warn(`${TAG} handleReceivePack: no ref updates found — nothing to do`);
+    const result = [pktLine('unpack ok\n'), FLUSH];
+    return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-result' }, Buffer.concat(result));
+  }
+
+  // ── Step 2: Extract packfile ───────────────────────────────────────────────
+  if (offset >= body.length) {
+    console.warn(`${TAG} handleReceivePack: no packfile data after commands (offset=${offset} body=${body.length})`);
+    const result = [pktLine('unpack ok\n'), ...updates.map(({ ref }) => pktLine(`ok ${ref}\n`)), FLUSH];
+    return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-receive-pack-result' }, Buffer.concat(result));
+  }
+
+  const packSlice = body.slice(offset);
+  console.log(`${TAG} handleReceivePack: packfile slice=${packSlice.length}b`);
+  console.log(`${TAG} handleReceivePack: pack magic="${packSlice.slice(0, 4).toString('ascii')}" version=${packSlice.readUInt32BE(4)} count=${packSlice.readUInt32BE(8)}`);
+
+  if (packSlice.slice(0, 4).toString('ascii') !== 'PACK') {
+    console.error(`${TAG} handleReceivePack: bad pack magic — expected PACK got "${packSlice.slice(0, 4).toString('ascii')}"`);
+    throw new Error('Invalid packfile: bad magic bytes');
+  }
+
+  // ── Step 3: Write packfile to .git/objects/pack/ ──────────────────────────
+  const packName = `pack-incoming-${Date.now()}`;
+  const packDir = `${dir}/.git/objects/pack`;
+  const packFilePath = `${packDir}/${packName}.pack`;
+  const packRelPath = `.git/objects/pack/${packName}.pack`;
+
+  console.log(`${TAG} handleReceivePack: writing pack to ${packFilePath}`);
+  try {
+    await fs.promises.mkdir(packDir).catch((e: any) => {
+      // EEXIST is fine — dir already exists
+      if (e?.code !== 'EEXIST') throw e;
+    });
+    console.log(`${TAG} handleReceivePack: pack dir ready`);
+
+    // Create a proper Buffer copy that works with all fs implementations
+    const packBytes = Buffer.alloc(packSlice.length);
+    packSlice.copy(packBytes, 0, 0, packSlice.length);
+    await fs.promises.writeFile(packFilePath, packBytes);
+    console.log(`${TAG} handleReceivePack: wrote ${packBytes.length}b to ${packFilePath}`);
+  } catch (e: any) {
+    console.error(`${TAG} handleReceivePack: failed to write packfile: ${e?.message}`);
+    throw new Error(`Failed to write packfile: ${e?.message}`);
+  }
+
+  // ── Step 4: Index the packfile with isomorphic-git ────────────────────────
+  // git.indexPack handles zlib inflation, delta resolution, SHA verification internally
+  console.log(`${TAG} handleReceivePack: calling git.indexPack filepath="${packRelPath}"`);
+  let oids: string[];
+  try {
+    const result = await git.indexPack({ fs, dir, filepath: packRelPath });
+    oids = result.oids;
+    console.log(`${TAG} handleReceivePack: indexPack succeeded — ${oids.length} object(s): ${oids.slice(0, 5).join(', ')}${oids.length > 5 ? '...' : ''}`);
+  } catch (e: any) {
+    console.error(`${TAG} handleReceivePack: indexPack failed: ${e?.message}`);
+    // Cleanup failed pack
+    try { await fs.promises.unlink(packFilePath); } catch { }
+    throw new Error(`indexPack failed: ${e?.message}`);
+  }
+
+  // ── Step 5: Update refs ────────────────────────────────────────────────────
+  const ZERO = '0'.repeat(40);
+  for (const { oldSha, newSha, ref } of updates) {
+    console.log(`${TAG} handleReceivePack: updating ref ${ref} → ${newSha.slice(0, 7)}`);
+    try {
+      if (newSha === ZERO) {
+        await git.deleteRef({ fs, dir, ref });
+        console.log(`${TAG} handleReceivePack: deleted ref ${ref}`);
+      } else {
+        await git.writeRef({ fs, dir, ref, value: newSha, force: true });
+        console.log(`${TAG} handleReceivePack: wrote ref ${ref} = ${newSha.slice(0, 7)}`);
+      }
+    } catch (e: any) {
+      console.error(`${TAG} handleReceivePack: failed to update ref ${ref}: ${e?.message}`);
+      throw new Error(`Failed to update ref ${ref}: ${e?.message}`);
+    }
+  }
+
+  // ── Step 6: Send success response ─────────────────────────────────────────
+  console.log(`${TAG} handleReceivePack: all refs updated — sending success response`);
+  const result = [
+    pktLine('unpack ok\n'),
+    ...updates.map(({ ref }) => pktLine(`ok ${ref}\n`)),
+    FLUSH,
+  ];
+  return httpResponse(
+    200, 'OK',
+    { 'Content-Type': 'application/x-git-receive-pack-result' },
+    Buffer.concat(result),
+  );
 }
 
 // ─── TCP server ───────────────────────────────────────────────────────────────
@@ -481,49 +603,84 @@ function startServer(opts: HostOptions, ip: string): Promise<() => void> {
     const buffers = new Map<object, Buffer>();
 
     const server = TcpSocket.createServer(async (socket) => {
+      console.log(`${TAG} new connection from ${(socket as any).remoteAddress ?? 'unknown'}`);
+
       socket.on('data', async (chunk: Buffer | string) => {
         const prev = buffers.get(socket) ?? Buffer.alloc(0);
-        const incoming = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+        const incoming = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
         const data = Buffer.concat([prev, incoming]);
         buffers.set(socket, data);
 
+        console.log(`${TAG} data received: ${incoming.length}b (total buffered: ${data.length}b)`);
+
         const req = parseHTTP(data);
-        if (!req || !req.complete) return; // wait for more data
+        if (!req) {
+          console.log(`${TAG} HTTP headers incomplete, buffering...`);
+          return;
+        }
+        if (!req.complete) {
+          console.log(`${TAG} HTTP body incomplete, buffering... (body=${req.body.length}b)`);
+          return;
+        }
+
         buffers.delete(socket);
 
         // Strip leading /<name> or /<name>.git from path
-        const endpoint = req.path.replace(new RegExp(`^\\/${name}(\\.git)?`), '');
-        console.log(`[GitLane/host] ${req.method} ${req.path} → endpoint: "${endpoint}"`);
+        const endpoint = req.path.replace(new RegExp(`^\\/` + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + `(\\.git)?`), '');
+        console.log(`${TAG} ${req.method} ${req.path} → endpoint="${endpoint}" body=${req.body.length}b`);
 
         let res: Buffer;
         try {
           if (req.method === 'GET' && endpoint === '/info/refs' && req.query['service'] === 'git-upload-pack') {
+            console.log(`${TAG} routing → handleUploadPackInfo`);
             res = await handleUploadPackInfo(git, fs, dir);
           } else if (req.method === 'POST' && endpoint === '/git-upload-pack') {
+            console.log(`${TAG} routing → handleUploadPack`);
             res = await handleUploadPack(git, fs, dir, req.body);
           } else if (req.method === 'GET' && endpoint === '/info/refs' && req.query['service'] === 'git-receive-pack') {
+            console.log(`${TAG} routing → handleReceivePackInfo`);
             res = await handleReceivePackInfo(git, fs, dir);
           } else if (req.method === 'POST' && endpoint === '/git-receive-pack') {
+            console.log(`${TAG} routing → handleReceivePack`);
             res = await handleReceivePack(git, fs, dir, req.body);
           } else {
+            console.warn(`${TAG} unknown endpoint: ${req.method} ${endpoint}`);
             res = httpResponse(404, 'Not Found', {}, Buffer.from(`Unknown endpoint: ${endpoint}`));
           }
         } catch (e: any) {
-          console.error('[GitLane/host] Handler error:', e);
+          console.error(`${TAG} handler error:`, e);
           res = httpResponse(500, 'Internal Server Error', {}, Buffer.from(e?.message ?? 'error'));
         }
 
-        socket.write(res, 'binary', () => socket.destroy());
+        console.log(`${TAG} sending response: ${res.length}b`);
+        socket.write(res, 'binary', () => {
+          console.log(`${TAG} response sent, closing socket`);
+          socket.destroy();
+        });
       });
 
-      socket.on('error', () => buffers.delete(socket));
-      socket.on('close', () => buffers.delete(socket));
+      socket.on('error', (e) => {
+        console.error(`${TAG} socket error:`, e);
+        buffers.delete(socket);
+      });
+
+      socket.on('close', () => {
+        console.log(`${TAG} socket closed`);
+        buffers.delete(socket);
+      });
     });
 
-    server.on('error', reject);
+    server.on('error', (e) => {
+      console.error(`${TAG} server error:`, e);
+      reject(e);
+    });
+
     server.listen({ port: PORT, host: '0.0.0.0' }, () => {
-      console.log(`[GitLane/host] Listening on ${ip}:${PORT}`);
-      resolve(() => server.close());
+      console.log(`${TAG} listening on ${ip}:${PORT}`);
+      resolve(() => {
+        console.log(`${TAG} stopping server`);
+        server.close();
+      });
     });
   });
 }
@@ -531,9 +688,10 @@ function startServer(opts: HostOptions, ip: string): Promise<() => void> {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export async function startHosting(opts: HostOptions): Promise<HostResult> {
+  console.log(`${TAG} startHosting: name="${opts.name}" dir="${opts.dir}"`);
   const { ip, hotspotNote } = await getLocalIP();
   const stop = await startServer(opts, ip);
   const url = `http://${ip}:${PORT}/${opts.name}.git`;
-  console.log(`[GitLane/host] URL: ${url}`);
+  console.log(`${TAG} URL: ${url}`);
   return { url, qrValue: url, stop, hotspotNote };
 }
