@@ -1,5 +1,4 @@
-import { Buffer } from 'buffer';
-globalThis.Buffer = Buffer;
+import '@/global'; // must be first — sets Buffer polyfill before any lib code runs
 
 import React from 'react';
 import { DarkTheme, ThemeProvider } from '@react-navigation/native';

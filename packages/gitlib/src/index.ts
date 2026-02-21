@@ -198,6 +198,7 @@ type StatusFileParams = {
 type LogParams = {
   fs: FS;
   dir: string;
+  filepath?: string;
   depth?: number;
   ref?: string;
 };
@@ -234,7 +235,6 @@ export async function clone({ fs, dir, url, corsProxy, onAuth }: CloneParams) {
     corsProxy,
     onAuth,
     singleBranch: true,
-    depth: 1,
   });
 }
 
@@ -249,11 +249,26 @@ export async function fetch({ fs, dir, remote, ref, onAuth }: FetchParams) {
   });
 }
 
+<<<<<<< HEAD
 /**
  * Basic pull (fetch + merge). Does NOT surface conflict details.
  * If there is a chance the branch has diverged with local edits, prefer
  * `pullWithConflictDetection()` which returns structured conflict info.
  */
+=======
+export async function add({ fs, dir }: AddParams) {
+  const matrix = await git.statusMatrix({ fs, dir });
+  await Promise.all(
+    matrix.map(([filepath, , workdirStatus]) => {
+      if (workdirStatus) {
+        return git.add({ fs, dir, filepath });
+      }
+      return git.remove({ fs, dir, filepath });
+    })
+  );
+}
+
+>>>>>>> 8722324c35f101a07f381ba71868a9239053e3f9
 export async function pull({
   fs,
   dir,
@@ -273,18 +288,6 @@ export async function pull({
     author,
     onAuth,
   });
-}
-
-export async function add({ fs, dir }: AddParams) {
-  const matrix = await git.statusMatrix({ fs, dir });
-  await Promise.all(
-    matrix.map(([filepath, , workdirStatus]) => {
-      if (workdirStatus) {
-        return git.add({ fs, dir, filepath });
-      }
-      return git.remove({ fs, dir, filepath });
-    })
-  );
 }
 
 export async function commit({ fs, dir, message, author }: CommitParams) {
@@ -685,10 +688,11 @@ export async function statusFile({ fs, dir, filepath }: StatusFileParams) {
   return git.status({ fs, dir, filepath });
 }
 
-export async function log({ fs, dir, depth, ref }: LogParams) {
+export async function log({ fs, dir, filepath, depth, ref }: LogParams) {
   return git.log({
     fs,
     dir,
+    filepath,
     depth: depth ?? 10,
     ref,
   });
