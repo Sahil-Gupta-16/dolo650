@@ -1,11 +1,15 @@
 {
   "name": "42",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "dev": "bun run --cwd apps/gitlane dev",
     "build": "bun run --cwd apps/gitlane build",
     "typecheck": "bun run --cwd apps/gitlane typecheck",
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "version": "1.0.0"
 }

@@ -1,13 +1,9 @@
-export function createPeer(id: string) {
-  return {
-    id,
-    connected: false,
-  };
-}
+/**
+ * packages/p2p/src/index.ts
+ */
 
-export function connectPeers(peerA: { id: string }, peerB: { id: string }) {
-  return {
-    connection: `${peerA.id}<->${peerB.id}`,
-    established: true,
-  };
-}
+export { startHosting } from './host';
+export type { HostResult } from './host';
+
+export { useScanSession } from './client';
+export type { ScanResult, ScanSession } from './client';
