@@ -249,13 +249,11 @@ export async function fetch({ fs, dir, remote, ref, onAuth }: FetchParams) {
   });
 }
 
-<<<<<<< HEAD
 /**
  * Basic pull (fetch + merge). Does NOT surface conflict details.
  * If there is a chance the branch has diverged with local edits, prefer
  * `pullWithConflictDetection()` which returns structured conflict info.
  */
-=======
 export async function add({ fs, dir }: AddParams) {
   const matrix = await git.statusMatrix({ fs, dir });
   await Promise.all(
@@ -268,7 +266,6 @@ export async function add({ fs, dir }: AddParams) {
   );
 }
 
->>>>>>> 8722324c35f101a07f381ba71868a9239053e3f9
 export async function pull({
   fs,
   dir,
