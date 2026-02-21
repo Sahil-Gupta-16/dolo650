@@ -80,3 +80,13 @@ export async function push({ fs, dir, remote, branch, onAuth }: PushParams) {
     onAuth,
   });
 }
+
+type StatusMatrixParams = {
+  fs: FS;
+  dir: string;
+  filter?: (filepath: string) => boolean;
+};
+
+export async function statusMatrix({ fs, dir, filter }: StatusMatrixParams) {
+  return git.statusMatrix({ fs, dir, filter });
+}
