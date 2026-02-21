@@ -1,6 +1,10 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "./dist",
     "strict": true,
     "paths": {
       "@/*": [
@@ -8,13 +12,29 @@
       ],
       "@/assets/*": [
         "./assets/*"
-      ]
+      ],
+      "@repo/gitlib": ["../../packages/gitlib/src"],
+      "@repo/my-types": ["../../packages/myTypes/src"],
+      "@repo/p2p": ["../../packages/p2p/src"],
+      "@repo/repo-fs": ["../../packages/repo-fs/src"]
     }
   },
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    "**/*.js",
+    "**/*.jsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ],
+  "references": [
+    { "path": "../../packages/gitlib" },
+    { "path": "../../packages/myTypes" },
+    { "path": "../../packages/p2p" },
+    { "path": "../../packages/repo-fs" }
   ]
 }

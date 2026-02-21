@@ -1,10 +1,17 @@
 {
   "compilerOptions": {
-    "strict": true
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true
   },
+  "files": [],
   "references": [
     { "path": "packages/p2p" },
     { "path": "packages/myTypes" },
-    { "path": "packages/gitlib" }
-  ]
+    { "path": "packages/gitlib" },
+    { "path": "packages/repo-fs" },
+    { "path": "packages/auth" },
+    { "path": "apps/gitlane" }
+  ],
+  "exclude": ["node_modules"]
 }

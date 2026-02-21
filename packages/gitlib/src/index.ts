@@ -133,6 +133,7 @@ type StatusFileParams = {
 type LogParams = {
   fs: FS;
   dir: string;
+  filepath?: string;
   depth?: number;
   ref?: string;
 };
@@ -359,10 +360,11 @@ export async function statusFile({ fs, dir, filepath }: StatusFileParams) {
   return git.status({ fs, dir, filepath });
 }
 
-export async function log({ fs, dir, depth, ref }: LogParams) {
+export async function log({ fs, dir, filepath, depth, ref }: LogParams) {
   return git.log({
     fs,
     dir,
+    filepath,
     depth: depth ?? 10,
     ref,
   });
