@@ -9,11 +9,11 @@ export const Palette = {
   textPrimary: '#c9d1d9',     // Main Content 
   textSecondary: '#8b949e',   // Metadata / Paths 
   textOnAction: '#ffffff',    // Text on buttons 
-  accentPurple: '#a371f7',    // Standard GitHub purple
-  accentBlue: '#0b72e7ff',      // GitHub Blue
-  conflictOurs: '#0c2d6b33',  // Subtle blue background
-  conflictTheirs: '#11632933',// Subtle green background
-  danger: '#f85149',          // Standard GitHub red
+  accentPurple: '#a371f7',      // Clean vibrant purple
+  accentBlue: '#58a6ff',        // Calm GitHub blue
+  conflictOurs: '#1f3b5c66',    // Soft navy tint
+  conflictTheirs: '#1f4d2e66',  // Soft emerald tint
+  danger: '#f85149',            // GitHub red
 };
 
 export const Typography = {
