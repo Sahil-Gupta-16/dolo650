@@ -360,6 +360,70 @@ async function collectAllObjects(
   return Array.from(seen);
 }
 
+// Collect objects reachable from `tips`, excluding objects already in `excludeSet`.
+// For commits, if a parent is in excludeSet, we don't walk further up that path.
+// For trees, if the tree itself is in excludeSet, we skip its children.
+async function collectObjectsExcluding(
+  git: HostOptions['git'],
+  fs: any,
+  dir: string,
+  tips: string[],
+  excludeSet: Set<string>,
+): Promise<string[]> {
+  console.log(`${TAG} collectObjectsExcluding: walking from ${tips.length} tip(s), excluding ${excludeSet.size} objects`);
+  const result = new Set<string>();
+  const queue = [...tips];
+
+  while (queue.length > 0) {
+    const oid = queue.shift()!;
+    
+    // Skip if already in result or in exclude set
+    if (result.has(oid)) continue;
+    if (excludeSet.has(oid)) {
+      console.log(`${TAG} collectObjectsExcluding: skipping ${oid.slice(0,7)} (in exclude set)`);
+      continue;
+    }
+    
+    result.add(oid);
+
+    try {
+      const obj = await git.readObject({ fs, dir, oid, format: 'parsed' });
+      console.log(`${TAG} collectObjectsExcluding: oid=${oid.slice(0,7)} type=${obj.type}`);
+
+      if (obj.type === 'commit') {
+        const commit = obj.object as any;
+        // Always walk the tree
+        queue.push(commit.tree);
+        // Walk parents only if not in excludeSet (common ancestor optimization)
+        for (const p of commit.parent ?? []) {
+          if (!excludeSet.has(p)) {
+            queue.push(p);
+          } else {
+            console.log(`${TAG} collectObjectsExcluding: stopping at parent ${p.slice(0,7)} (in exclude set)`);
+          }
+        }
+      } else if (obj.type === 'tree') {
+        const entries = obj.object as any[];
+        for (const entry of entries) {
+          if (!excludeSet.has(entry.oid)) {
+            queue.push(entry.oid);
+          }
+        }
+      } else if (obj.type === 'tag') {
+        const tag = obj.object as any;
+        if (!excludeSet.has(tag.object)) {
+          queue.push(tag.object);
+        }
+      }
+    } catch (e: any) {
+      console.warn(`${TAG} collectObjectsExcluding: failed to read oid=${oid.slice(0,7)}: ${e?.message}`);
+    }
+  }
+
+  console.log(`${TAG} collectObjectsExcluding: total objects to send=${result.size}`);
+  return Array.from(result);
+}
+
 // POST /git-upload-pack  (clone / fetch — server sends packfile to client)
 async function handleUploadPack(
   git: HostOptions['git'],
@@ -369,9 +433,11 @@ async function handleUploadPack(
 ): Promise<Buffer> {
   console.log(`${TAG} handleUploadPack: body=${body.length}b`);
 
-  // Parse want lines from pkt-line stream
+  // Parse want and have lines from pkt-line stream
   const wantSet = new Set<string>();
+  const haveSet = new Set<string>();
   let i = 0;
+  
   while (i + 4 <= body.length) {
     const lenHex = body.slice(i, i + 4).toString('ascii');
     if (lenHex === '0000') { i += 4; break; }
@@ -379,10 +445,15 @@ async function handleUploadPack(
     if (isNaN(len) || len < 4) { i += 4; continue; }
     const line = body.slice(i + 4, i + len).toString().trim().split('\0')[0];
     i += len;
+    
     if (line.startsWith('want ')) {
       const oid = line.slice(5, 45);
       wantSet.add(oid);
       console.log(`${TAG} handleUploadPack: want ${oid}`);
+    } else if (line.startsWith('have ')) {
+      const oid = line.slice(5, 45);
+      haveSet.add(oid);
+      console.log(`${TAG} handleUploadPack: have ${oid}`);
     } else if (line === 'done') {
       console.log(`${TAG} handleUploadPack: client sent done`);
       break;
@@ -397,14 +468,39 @@ async function handleUploadPack(
     return httpResponse(400, 'Bad Request', {}, Buffer.from('no wants'));
   }
 
-  // Walk full reachable object graph — commits, trees, blobs
-  // packObjects does NOT do this walk itself; it packs only the exact OIDs given.
-  const allOids = await collectAllObjects(git, fs, dir, wants);
-  console.log(`${TAG} handleUploadPack: building packfile for ${allOids.length} objects`);
+  // Determine objects to send
+  let oidsToSend: string[];
+  
+  if (haveSet.size > 0) {
+    // Incremental fetch: client has some objects already
+    console.log(`${TAG} handleUploadPack: incremental fetch - client has ${haveSet.size} objects`);
+    
+    // Collect all objects reachable from client's have commits
+    // These form the "exclude" set - objects we don't need to send
+    const haveObjects = await collectAllObjects(git, fs, dir, Array.from(haveSet));
+    const excludeSet = new Set(haveObjects);
+    console.log(`${TAG} handleUploadPack: exclude set size=${excludeSet.size}`);
+    
+    // Collect objects reachable from wants, excluding what client has
+    oidsToSend = await collectObjectsExcluding(git, fs, dir, wants, excludeSet);
+  } else {
+    // Full clone: client has nothing
+    console.log(`${TAG} handleUploadPack: full clone - sending all objects`);
+    oidsToSend = await collectAllObjects(git, fs, dir, wants);
+  }
+  
+  console.log(`${TAG} handleUploadPack: building packfile for ${oidsToSend.length} objects`);
+
+  // Handle empty pack (client already has everything)
+  if (oidsToSend.length === 0) {
+    console.log(`${TAG} handleUploadPack: nothing to send - client up to date`);
+    const parts: Buffer[] = [pktLine('NAK\n'), FLUSH];
+    return httpResponse(200, 'OK', { 'Content-Type': 'application/x-git-upload-pack-result' }, Buffer.concat(parts));
+  }
 
   let packfile: Uint8Array;
   try {
-    const result = await git.packObjects({ fs, dir, oids: allOids });
+    const result = await git.packObjects({ fs, dir, oids: oidsToSend });
     packfile = result.packfile!;
     console.log(`${TAG} handleUploadPack: packObjects returned packfile=${packfile.length}b`);
   } catch (e: any) {
