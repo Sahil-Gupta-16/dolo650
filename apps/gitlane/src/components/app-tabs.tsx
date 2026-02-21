@@ -16,6 +16,11 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>Git Test</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} />
       </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="test/index">
+        <NativeTabs.Trigger.Label>P2P Test</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} />
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }

@@ -169,7 +169,6 @@ export async function clone({ fs, dir, url, corsProxy, onAuth }: CloneParams) {
     corsProxy,
     onAuth,
     singleBranch: true,
-    depth: 1,
   });
 }
 
@@ -182,6 +181,18 @@ export async function fetch({ fs, dir, remote, ref, onAuth }: FetchParams) {
     ref,
     onAuth,
   });
+}
+
+export async function add({ fs, dir }: AddParams) {
+  const matrix = await git.statusMatrix({ fs, dir });
+  await Promise.all(
+    matrix.map(([filepath, , workdirStatus]) => {
+      if (workdirStatus) {
+        return git.add({ fs, dir, filepath });
+      }
+      return git.remove({ fs, dir, filepath });
+    })
+  );
 }
 
 export async function pull({
@@ -203,18 +214,6 @@ export async function pull({
     author,
     onAuth,
   });
-}
-
-export async function add({ fs, dir }: AddParams) {
-  const matrix = await git.statusMatrix({ fs, dir });
-  await Promise.all(
-    matrix.map(([filepath, , workdirStatus]) => {
-      if (workdirStatus) {
-        return git.add({ fs, dir, filepath });
-      }
-      return git.remove({ fs, dir, filepath });
-    })
-  );
 }
 
 export async function commit({ fs, dir, message, author }: CommitParams) {
