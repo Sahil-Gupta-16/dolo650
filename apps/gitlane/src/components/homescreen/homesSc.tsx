@@ -187,7 +187,7 @@ export default function GitLaneHome() {
         {isFabOpen && (
           <View style={styles.fabMenu}>
 
-             <Animated.View entering={FadeInUp.delay(50).duration(300)} exiting={FadeOutDown.duration(200)}>
+            <Animated.View entering={FadeInUp.delay(50).duration(300)} exiting={FadeOutDown.duration(200)}>
               <TouchableOpacity style={styles.fabMenuItem} onPress={() => openModal('p2p')}>
                 <Text style={styles.fabMenuText}>P2P sharing</Text>
                 <View style={styles.fabMenuIcon}>
@@ -283,5 +283,5 @@ const styles = StyleSheet.create({
     shadowColor: Palette.primary,
     shadowOpacity: 0.4,
     shadowRadius: 12,
-  }
+  },
 });
