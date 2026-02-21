@@ -46,9 +46,9 @@ export const ResultPreview: React.FC<ResultPreviewProps> = ({
             blockText = `<<<< ${currentBranch}\n${block.ours}\n====\n${block.theirs}\n>>>> ${incomingBranch}`;
             // Color markers for unresolved
             const lines = blockText.split('\n');
-            lineColors[currentLine] = Palette.danger + '22'; // <<<<<
-            lineColors[currentLine + block.ours.split('\n').length + 1] = Palette.accentPurple + '22'; // ====
-            lineColors[currentLine + lines.length - 1] = Palette.accentBlue + '22'; // >>>>>
+            lineColors[currentLine] = Palette.danger; // <<<<<
+            lineColors[currentLine + block.ours.split('\n').length + 1] = Palette.accentPurple; // ====
+            lineColors[currentLine + lines.length - 1] = Palette.accentBlue; // >>>>>
         }
 
         if (block.status !== 'both' && block.status !== 'unresolved') {
