@@ -644,10 +644,11 @@ async function handleReceivePack(
 
   console.log(`${TAG} handleReceivePack: writing pack to ${packFilePath}`);
   try {
-    await fs.mkdir(packDir).catch((e: any) => {
-      // EEXIST is fine — dir already exists
+    try {
+      await fs.mkdir(packDir);
+    } catch (e: any) {
       if (e?.code !== 'EEXIST') throw e;
-    });
+    }
     console.log(`${TAG} handleReceivePack: pack dir ready`);
 
     // Create a proper Buffer copy that works with all fs implementations
