@@ -25,12 +25,16 @@ const GitLaneTheme = {
   },
 };
 
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
 export default function TabLayout() {
   return (
-    <ThemeProvider value={GitLaneTheme}>
-      <StatusBar style="light" />
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={GitLaneTheme}>
+        <StatusBar style="light" />
+        <AnimatedSplashOverlay />
+        <AppTabs />
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

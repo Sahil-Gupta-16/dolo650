@@ -141,7 +141,11 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
 
           {showMenu && (
             <Animated.View entering={FadeInUp.duration(200)} exiting={FadeOutDown.duration(200)} style={styles.dropdownMenu}>
-              <TouchableOpacity style={styles.dropdownMenuItem} onPress={() => { setShowMenu(false); setIsEditorOpen(true); }}>
+              <TouchableOpacity style={styles.dropdownMenuItem} onPress={() => { setShowMenu(false); setSelectedFile(''); setIsEditorOpen(true); }}>
+                <MaterialCommunityIcons name="plus" size={20} color={Palette.textPrimary} style={{ marginRight: 12 }} />
+                <Text style={styles.dropdownMenuText}>New File</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.dropdownMenuItem, !selectedFile && !currentPath ? { opacity: 0.5 } : null]} disabled={!selectedFile && !currentPath} onPress={() => { setShowMenu(false); setIsEditorOpen(true); }}>
                 <MaterialCommunityIcons name="xml" size={20} color={Palette.textPrimary} style={{ marginRight: 12 }} />
                 <Text style={styles.dropdownMenuText}>Open in Code Editor</Text>
               </TouchableOpacity>

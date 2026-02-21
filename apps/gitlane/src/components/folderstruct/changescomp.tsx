@@ -1,126 +1,177 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Animated as RNAnimated } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { Swipeable } from 'react-native-gesture-handler';
 import { Palette, Typography } from '../../../Theme';
-import { statusMatrix } from '@repo/gitlib';
+import { statusMatrix, add, remove } from '@repo/gitlib';
 
 type ChangeFile = { id: string; name: string; status: string; added: number; removed: number; path: string; color: string; };
+
+const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onStage: () => void, onUnstage: () => void, isLast: boolean }) => {
+  const swipeableRef = useRef<any>(null);
+
+  const renderLeftActions = (progress: RNAnimated.AnimatedInterpolation<number>, dragX: RNAnimated.AnimatedInterpolation<number>) => {
+    const scale = dragX.interpolate({ inputRange: [0, 100], outputRange: [0, 1], extrapolate: 'clamp' });
+    return (
+      <View style={[styles.leftAction, isLast ? { borderBottomLeftRadius: 16 } : null]}>
+         <RNAnimated.Text style={[styles.actionText, { transform: [{ scale }] }]}>Stage</RNAnimated.Text>
+      </View>
+    );
+  };
+
+  const renderRightActions = (progress: RNAnimated.AnimatedInterpolation<number>, dragX: RNAnimated.AnimatedInterpolation<number>) => {
+    const scale = dragX.interpolate({ inputRange: [-100, 0], outputRange: [1, 0], extrapolate: 'clamp' });
+    return (
+      <View style={[styles.rightAction, isLast ? { borderBottomRightRadius: 16 } : null]}>
+        <RNAnimated.Text style={[styles.actionText, { transform: [{ scale }] }]}>Unstage</RNAnimated.Text>
+      </View>
+    );
+  };
+
+  return (
+    <Swipeable
+      ref={swipeableRef}
+      renderLeftActions={renderLeftActions}
+      renderRightActions={renderRightActions}
+      leftThreshold={60}
+      rightThreshold={60}
+      onSwipeableLeftOpen={() => {
+        onStage();
+        swipeableRef.current?.close();
+      }}
+      onSwipeableRightOpen={() => {
+        onUnstage();
+        swipeableRef.current?.close();
+      }}
+      friction={1}
+    >
+      <View style={[styles.fileRow, !isLast && styles.borderBottom]}>
+        <View style={[styles.statusLine, { backgroundColor: file.color }]} />
+        
+        <View style={styles.fileInfo}>
+          <View style={styles.fileNameRow}>
+            <Text style={styles.fileName}>{file.name}</Text>
+            <View style={[styles.statusBadge, { backgroundColor: file.color + '22', borderColor: file.color }]}>
+              <Text style={[styles.statusBadgeText, { color: file.color }]}>{file.status}</Text>
+            </View>
+          </View>
+          <Text style={styles.filePath}>{file.path}</Text>
+        </View>
+
+        <View style={styles.diffStats}>
+          <Text style={styles.diffAdded}>+{file.added}</Text>
+          <Text style={styles.diffRemoved}>-{file.removed}</Text>
+        </View>
+      </View>
+    </Swipeable>
+  );
+};
 
 export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (msg: string) => void }) {
   const [commitMsg, setCommitMsg] = React.useState('');
   const [files, setFiles] = useState<ChangeFile[]>([]);
   const [loading, setLoading] = useState(true);
+  
+  // Track files that were explicitly unstaged in this session
+  const [explicitlyUnstaged, setExplicitlyUnstaged] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchChanges = async () => {
-      try {
-        const matrix = await statusMatrix({ fs: repo.fs, dir: repo.dir });
-        /*
-          matrix rows: [filepath, headStatus, workdirStatus, stageStatus]
-          Status mappings:
-          Untracked: [0, 2, 0]
-          Modified (unstaged): [1, 2, 1]
-          Modified (staged): [1, 2, 2] or [1, 1, 2]
-          Added (staged): [0, 2, 2] or [0, 1, 2]
-          Deleted (unstaged): [1, 0, 1]
-          Deleted (staged): [1, 0, 0]
-        */
-        const changes: ChangeFile[] = [];
-        matrix.forEach((row, i) => {
-          const [filepath, head, workdir, stage] = row;
-          if (head === 1 && workdir === 1 && stage === 1) return; // Unmodified
+  const fetchChanges = useCallback(async () => {
+    try {
+      const matrix = await statusMatrix({ fs: repo.fs, dir: repo.dir });
+      const changes: ChangeFile[] = [];
+      matrix.forEach((row, i) => {
+        const [filepath, head, workdir, stage] = row;
+        if (head === 1 && workdir === 1 && stage === 1) return; // Unmodified
 
-          let status = 'Unknown';
-          let color = Palette.textSecondary;
+        let status = 'Unknown';
+        let color = Palette.textSecondary;
 
-          // Untracked
-          if (head === 0 && workdir === 2 && stage === 0) {
-            status = 'Untracked';
-            color = Palette.textSecondary;
-          }
-          // Modified (unstaged)
-          else if (head === 1 && workdir === 2 && stage === 1) {
-            status = 'Modified';
-            color = Palette.modified;
-          }
-          // Deleted (unstaged)
-          else if (head === 1 && workdir === 0 && stage === 1) {
-            status = 'Deleted';
-            color = '#ff7b72';
-          }
-          // Any staged change
-          else if (stage !== head) {
-            status = 'Staged';
-            color = Palette.added;
-          }
-
-          if (status !== 'Unknown') {
-            const name = (filepath as string).split('/').pop() || filepath as string;
-            changes.push({
-              id: String(i),
-              name,
-              status,
-              added: 0, // Diffs are complex without diff library
-              removed: 0,
-              path: filepath as string,
-              color
-            });
-          }
-        });
-
-        if (isMounted) {
-          setFiles(changes);
+        if (head === 0 && workdir === 2 && stage === 0) {
+          status = 'Untracked';
+          color = Palette.textSecondary;
+        } else if (head === 1 && workdir === 2 && stage === 1) {
+          status = 'Modified';
+          color = Palette.textSecondary; // Default to gray
+        } else if (head === 1 && workdir === 0 && stage === 1) {
+          status = 'Deleted';
+          color = '#ff7b72';
+        } else if (stage !== head) {
+          status = 'Staged';
+          color = Palette.added;
         }
-      } catch (e) {
-        console.error(e);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-    fetchChanges();
-    return () => { isMounted = false; };
-  }, [repo]);
 
-  // Aggregate stats
+        // Override: if the file was just explicitly unstaged
+        if (explicitlyUnstaged.has(filepath as string) && stage === head) {
+          status = 'Unstaged';
+          color = '#ff7b72'; // Red
+        }
+
+        if (status !== 'Unknown') {
+          const name = (filepath as string).split('/').pop() || filepath as string;
+          changes.push({ id: String(i), name, status, added: 0, removed: 0, path: filepath as string, color });
+        }
+      });
+      setFiles(changes);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [repo, explicitlyUnstaged]);
+
+  useEffect(() => { fetchChanges(); }, [fetchChanges]);
+
+  const handleStage = async (filepath: string) => {
+    try {
+      await add({ fs: repo.fs, dir: repo.dir, filepath });
+      setExplicitlyUnstaged(prev => {
+        const next = new Set(prev);
+        next.delete(filepath);
+        return next;
+      });
+      await fetchChanges();
+    } catch (e) { console.error(e); }
+  };
+
+  const handleUnstage = async (filepath: string) => {
+    try {
+      await remove({ fs: repo.fs, dir: repo.dir, filepath });
+      setExplicitlyUnstaged(prev => new Set(prev).add(filepath));
+      await fetchChanges();
+    } catch (e) { console.error(e); }
+  };
+
   const totalAdded = files.reduce((acc, f) => acc + (f.added || 0), 0);
   const totalRemoved = files.reduce((acc, f) => acc + (f.removed || 0), 0);
   const stagedCount = files.filter(f => f.status === 'Staged').length;
-  const modifiedCount = files.filter(f => f.status === 'Modified').length;
+  const modifiedCount = files.filter(f => f.status !== 'Staged').length;
 
   return (
     <Animated.View entering={FadeInDown.duration(400)}>
-      <Text style={styles.statusOverview}>Status overview</Text>
+      <Text style={styles.statusOverview}>Swipe Right to Stage, Left to Unstage</Text>
       
       <View style={styles.fileList}>
-        {files.map((file, index) => (
-          <View key={file.id} style={[styles.fileRow, index !== files.length - 1 && styles.borderBottom]}>
-            {/* Status Indicator Line */}
-            <View style={[styles.statusLine, { backgroundColor: file.color }]} />
-            
-            <View style={styles.fileInfo}>
-              <View style={styles.fileNameRow}>
-                <Text style={styles.fileName}>{file.name}</Text>
-                <View style={[styles.statusBadge, { backgroundColor: file.color + '22', borderColor: file.color }]}>
-                  <Text style={[styles.statusBadgeText, { color: file.color }]}>{file.status}</Text>
-                </View>
-              </View>
-              <Text style={styles.filePath}>{file.path}</Text>
-            </View>
-
-            <View style={styles.diffStats}>
-              <Text style={styles.diffAdded}>+{file.added}</Text>
-              <Text style={styles.diffRemoved}>-{file.removed}</Text>
-            </View>
-          </View>
-        ))}
+        {loading ? (
+          <ActivityIndicator color={Palette.primary} style={{ margin: 24 }} />
+        ) : files.length === 0 ? (
+          <Text style={{ padding: 24, textAlign: 'center', color: Palette.textSecondary }}>No changes</Text>
+        ) : (
+          files.map((file, index) => (
+            <ChangeRow 
+              key={file.id} 
+              file={file} 
+              onStage={() => handleStage(file.path)} 
+              onUnstage={() => handleUnstage(file.path)} 
+              isLast={index === files.length - 1} 
+            />
+          ))
+        )}
       </View>
 
       <Text style={styles.summaryText}>
         {files.length} files • {stagedCount} staged • {modifiedCount} modified • +{totalAdded} -{totalRemoved}
       </Text>
 
-      {/* Commit Box */}
       <View style={styles.commitBox}>
         <View style={styles.commitInputWrapper}>
           <Text style={styles.commitInputPlaceholder}>{/* Keep input styling */}</Text>
@@ -144,6 +195,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
           <Text style={styles.commitBtnText}>Commit</Text>
         </TouchableOpacity>
       </View>
+      
       <View style={styles.amendRow}>
         <View style={styles.toggleOuter}>
           <View style={styles.toggleInner} />
@@ -158,7 +210,7 @@ const styles = StyleSheet.create({
   statusOverview: { color: Palette.textSecondary, fontSize: 14, marginBottom: 12 },
   
   fileList: { backgroundColor: Palette.surface, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: Palette.border, marginBottom: 16 },
-  fileRow: { flexDirection: 'row', padding: 16, alignItems: 'center' },
+  fileRow: { flexDirection: 'row', padding: 16, alignItems: 'center', backgroundColor: Palette.surface },
   borderBottom: { borderBottomWidth: 1, borderBottomColor: Palette.border },
   statusLine: { width: 4, height: '100%', borderRadius: 2, marginRight: 12 },
   fileInfo: { flex: 1 },
@@ -183,5 +235,9 @@ const styles = StyleSheet.create({
   amendRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
   toggleOuter: { width: 36, height: 20, borderRadius: 10, backgroundColor: Palette.surface, borderWidth: 1, borderColor: Palette.border, justifyContent: 'center', paddingHorizontal: 2, marginRight: 12 },
   toggleInner: { width: 14, height: 14, borderRadius: 7, backgroundColor: Palette.textSecondary },
-  amendText: { color: Palette.textSecondary, fontSize: 14 }
+  amendText: { color: Palette.textSecondary, fontSize: 14 },
+
+  leftAction: { flex: 1, backgroundColor: Palette.added, justifyContent: 'center', alignItems: 'flex-start', paddingLeft: 20 },
+  rightAction: { flex: 1, backgroundColor: '#ff7b72', justifyContent: 'center', alignItems: 'flex-end', paddingRight: 20 },
+  actionText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '700' }
 });
