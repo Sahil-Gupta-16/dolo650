@@ -1,4 +1,4 @@
-import '../polyfills';
+import '../../polyfills';
 import React, { useRef, useState, useCallback } from 'react';
 import {
     Modal,

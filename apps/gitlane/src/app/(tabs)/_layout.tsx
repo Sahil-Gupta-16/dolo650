@@ -17,6 +17,7 @@ function TabBarIcon({ name, focused }: { name: string; focused: boolean }) {
     index: '⌂',
     'git-test': '⑂',
     'p2p-test': '📡',
+    'merge-test': '🔀',
   };
   return (
     <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.6 }}>
@@ -66,6 +67,13 @@ export default function TabLayout() {
         options={{
           title: 'P2P Test',
           tabBarIcon: ({ focused }) => <TabBarIcon name="p2p-test" focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="merge-test"
+        options={{
+          title: 'Merge Test',
+          tabBarIcon: ({ focused }) => <TabBarIcon name="merge-test" focused={focused} />,
         }}
       />
     </Tabs>
