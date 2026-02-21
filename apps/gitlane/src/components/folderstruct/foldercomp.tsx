@@ -1,9 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette } from '../../../Theme';
 import FileViewer from './fileviewer';
+import CodeEditor from '../codeeditor_nikhil/editor';
+import { log } from '@repo/gitlib';
+
+function timeAgo(date: Date) {
+  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
+  let interval = seconds / 31536000;
+  if (interval > 1) return Math.floor(interval) + "y ago";
+  interval = seconds / 2592000;
+  if (interval > 1) return Math.floor(interval) + "mo ago";
+  interval = seconds / 86400;
+  if (interval > 1) return Math.floor(interval) + "d ago";
+  interval = seconds / 3600;
+  if (interval > 1) return Math.floor(interval) + "h ago";
+  interval = seconds / 60;
+  if (interval > 1) return Math.floor(interval) + "m ago";
+  return Math.floor(seconds) + "s ago";
+}
 
 type FileItem = { id: string; name: string; isDir: boolean; size?: string; icon: string; subtitle: string; path: string };
 
@@ -12,6 +29,10 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  
+  // Editor state
+  const [showMenu, setShowMenu] = useState(false);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -28,6 +49,20 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
           try {
             const stat = await repo.fs.stat(`${repo.dir}/${itemPath}`);
             const isDir = stat.type === 'dir' || stat.isDirectory();
+            
+            // Try fetching last commit for this specific file/folder
+            let subtitle = isDir ? 'Folder' : 'File';
+            try {
+              const history = await log({ fs: repo.fs, dir: repo.dir, filepath: itemPath, depth: 1 });
+              if (history && history.length > 0) {
+                const commit = history[0].commit;
+                const relTime = timeAgo(new Date(commit.author.timestamp * 1000));
+                subtitle = `${commit.message.split('\n')[0]} • ${relTime}`;
+              }
+            } catch (e) {
+              // Not tracked in git yet
+            }
+
             loadedItems.push({
               id: itemPath,
               name,
@@ -35,7 +70,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
               path: itemPath,
               size: isDir ? '' : `${(stat.size / 1024).toFixed(1)} KB`,
               icon: isDir ? 'folder' : 'file-document-outline',
-              subtitle: isDir ? 'Folder' : 'File'
+              subtitle
             });
           } catch (e) {
             // Ignore stat errors for broken links
@@ -61,12 +96,20 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
       }
     };
     
-    if (!selectedFile) {
+    if (!selectedFile && !isEditorOpen) {
       fetchDir();
     }
     
     return () => { isMounted = false; };
-  }, [repo, currentPath, selectedFile]);
+  }, [repo, currentPath, selectedFile, isEditorOpen]);
+
+  if (isEditorOpen) {
+    // If a file was selected right before opening editor, edit that file.
+    // Otherwise edit a dummy file or we can prompt to select.
+    // Assuming for now the user is editing the currentPath or the repo root text file.
+    const editPath = selectedFile || (currentPath ? `${currentPath}/new_file.txt` : `new_file.txt`);
+    return <CodeEditor repo={repo} filePath={editPath} onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
+  }
 
   if (selectedFile) {
     return <FileViewer repo={repo} filePath={selectedFile} onBack={() => setSelectedFile(null)} />;
@@ -90,9 +133,21 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             {repo.name} {currentPath ? `/ ${currentPath}` : '/'}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity>
-          <MaterialCommunityIcons name="dots-vertical" size={24} color={Palette.textSecondary} />
-        </TouchableOpacity>
+        
+        <View style={{ position: 'relative' }}>
+          <TouchableOpacity onPress={() => setShowMenu(!showMenu)}>
+            <MaterialCommunityIcons name="dots-vertical" size={24} color={Palette.textSecondary} />
+          </TouchableOpacity>
+
+          {showMenu && (
+            <Animated.View entering={FadeInUp.duration(200)} exiting={FadeOutDown.duration(200)} style={styles.dropdownMenu}>
+              <TouchableOpacity style={styles.dropdownMenuItem} onPress={() => { setShowMenu(false); setIsEditorOpen(true); }}>
+                <MaterialCommunityIcons name="xml" size={20} color={Palette.textPrimary} style={{ marginRight: 12 }} />
+                <Text style={styles.dropdownMenuText}>Open in Code Editor</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+        </View>
       </View>
       
       <Text style={styles.statusOverview}>{items.length} items</Text>
@@ -118,7 +173,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
               <MaterialCommunityIcons name={item.icon as any} size={28} color={item.isDir ? '#58a6ff' : Palette.textSecondary} style={styles.folderItemIcon} />
               <View style={styles.folderItemInfo}>
                 <Text style={styles.folderItemName}>{item.name}</Text>
-                <Text style={styles.folderItemSub}>{item.subtitle}</Text>
+                <Text style={styles.folderItemSub} numberOfLines={1}>{item.subtitle}</Text>
               </View>
               {!!item.size && <Text style={styles.folderItemSize}>{item.size}</Text>}
               <MaterialCommunityIcons name="chevron-right" size={20} color={Palette.textSecondary} />
@@ -135,12 +190,16 @@ const styles = StyleSheet.create({
   fileList: { backgroundColor: Palette.surface, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: Palette.border, marginBottom: 16 },
   borderBottom: { borderBottomWidth: 1, borderBottomColor: Palette.border },
 
-  breadcrumbRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, marginBottom: 8 },
+  breadcrumbRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, marginBottom: 8, zIndex: 10 },
   breadcrumbText: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600' },
   folderItemRow: { flexDirection: 'row', padding: 18, alignItems: 'center' },
   folderItemIcon: { marginRight: 16 },
-  folderItemInfo: { flex: 1 },
+  folderItemInfo: { flex: 1, paddingRight: 8 },
   folderItemName: { color: Palette.textPrimary, fontSize: 17, fontWeight: '700', marginBottom: 4 },
   folderItemSub: { color: Palette.textSecondary, fontSize: 13 },
   folderItemSize: { color: Palette.textSecondary, fontSize: 13, marginRight: 8 },
+
+  dropdownMenu: { position: 'absolute', top: 32, right: 0, backgroundColor: Palette.surface, borderRadius: 12, borderWidth: 1, borderColor: Palette.border, minWidth: 200, padding: 8, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
+  dropdownMenuItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 8 },
+  dropdownMenuText: { color: Palette.textPrimary, fontSize: 15, fontWeight: '600' },
 });
