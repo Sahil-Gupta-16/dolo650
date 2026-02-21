@@ -290,7 +290,24 @@ async function handleUploadPackInfo(
   dir: string,
 ): Promise<Buffer> {
   console.log(`${TAG} handleUploadPackInfo: building ref advertisement`);
-  const caps = 'side-band-64k ofs-delta no-progress agent=gitlane/1.0';
+  
+  // Resolve what HEAD actually points to for the symref capability
+  let symrefCap = '';
+  try {
+    // We try to read .git/HEAD to see the symbolic ref
+    // isomorphic-git fs plugin might not have direct path resolution if it's lightning-fs,
+    // but git.resolveRef doesn't give us the symref name easily.
+    // However, if we just assume 'main' or parse it out:
+    const currentBranch = await git.currentBranch({ fs, dir, fullname: true });
+    if (currentBranch) {
+      symrefCap = ` symref=HEAD:${currentBranch}`;
+      console.log(`${TAG} handleUploadPackInfo: adding ${symrefCap}`);
+    }
+  } catch (e) {
+    console.warn(`${TAG} handleUploadPackInfo: failed to get current branch for symref`, e);
+  }
+
+  const caps = `side-band-64k ofs-delta no-progress agent=gitlane/1.0${symrefCap}`;
   const refs = await listRefs(git, fs, dir);
 
   if (refs.length === 0) {
