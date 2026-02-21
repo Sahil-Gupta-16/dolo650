@@ -169,7 +169,6 @@ export async function clone({ fs, dir, url, corsProxy, onAuth }: CloneParams) {
     corsProxy,
     onAuth,
     singleBranch: true,
-    depth: 1,
   });
 }
 
