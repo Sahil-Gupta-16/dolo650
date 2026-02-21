@@ -5,6 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeInRight, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 
+import NewRepo from '../features/NewRepo';
+import P2PSharing from '../features/p2psharig';
+import ImportRepo from '../features/clonerepo';
+import FolderScreen from '../folderstruct/folderscreen';
+
 // Expanded simulated data representing your technical plan [cite: 92, 144]
 const REPO_DATA = [
   { id: '1', name: "GitLane/gitlane-monorepo", branch: "main", status: "clean", lastCommit: "users/bammit 2 hours ago", path: "users/banana-ai/projects", color: '#58a6ff' },
@@ -18,9 +23,20 @@ const REPO_DATA = [
 export default function GitLaneHome() {
   const insets = useSafeAreaInsets();
   const [isFabOpen, setIsFabOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<'p2p' | 'clone' | 'new' | null>(null);
+  const [selectedRepo, setSelectedRepo] = useState<any>(null);
 
   // Toggle helper to prevent accidental double-taps
   const toggleFab = () => setIsFabOpen(!isFabOpen);
+
+  const openModal = (modal: 'p2p' | 'clone' | 'new') => {
+    setActiveModal(modal);
+    setIsFabOpen(false);
+  };
+
+  if (selectedRepo) {
+    return <FolderScreen repo={selectedRepo} onBack={() => setSelectedRepo(null)} />;
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: Palette.background }]}>
@@ -39,7 +55,7 @@ export default function GitLaneHome() {
           </TouchableOpacity>
         </Animated.View>
 
-        {/* 2. P2P Sync Banner  */}
+        {/* 2. P2P Sync Banner 
         <Animated.View entering={FadeInRight.delay(200).duration(800)}>
           <TouchableOpacity style={styles.p2pBanner} activeOpacity={0.9}>
             <View style={styles.p2pIconBg}>
@@ -51,7 +67,7 @@ export default function GitLaneHome() {
             </View>
             <MaterialCommunityIcons name="chevron-right" size={20} color={Palette.textOnAction} />
           </TouchableOpacity>
-        </Animated.View>
+        </Animated.View> */}
 
         {/* 3. Repo List [cite: 148] */}
         <Text style={styles.sectionLabel}>RECENT REPOSITORIES</Text>
@@ -61,7 +77,7 @@ export default function GitLaneHome() {
             key={repo.id} 
             entering={FadeInDown.delay(100 * index).duration(600)}
           >
-            <TouchableOpacity style={styles.repoCard} activeOpacity={0.7}>
+            <TouchableOpacity style={styles.repoCard} activeOpacity={0.7} onPress={() => setSelectedRepo(repo)}>
               <Text style={styles.repoName}>{repo.name}</Text>
               
               <View style={styles.metaRow}>
@@ -85,8 +101,17 @@ export default function GitLaneHome() {
       <View style={[styles.fabWrapper, { bottom: insets.bottom + 20 }]}>
         {isFabOpen && (
           <View style={styles.fabMenu}>
+
+             <Animated.View entering={FadeInUp.delay(50).duration(300)} exiting={FadeOutDown.duration(200)}>
+              <TouchableOpacity style={styles.fabMenuItem} onPress={() => openModal('p2p')}>
+                <Text style={styles.fabMenuText}>P2P sharing</Text>
+                <View style={styles.fabMenuIcon}>
+                  <MaterialCommunityIcons name="wifi" size={20} color={Palette.textOnAction} />
+                </View>
+              </TouchableOpacity>
+            </Animated.View>
             <Animated.View entering={FadeInUp.duration(300)} exiting={FadeOutDown.duration(200)}>
-              <TouchableOpacity style={styles.fabMenuItem}>
+              <TouchableOpacity style={styles.fabMenuItem} onPress={() => openModal('clone')}>
                 <Text style={styles.fabMenuText}>Clone Repo</Text>
                 <View style={styles.fabMenuIcon}>
                   <MaterialCommunityIcons name="download" size={20} color={Palette.textOnAction} />
@@ -94,19 +119,26 @@ export default function GitLaneHome() {
               </TouchableOpacity>
             </Animated.View>
             <Animated.View entering={FadeInUp.delay(50).duration(300)} exiting={FadeOutDown.duration(200)}>
-              <TouchableOpacity style={styles.fabMenuItem}>
+              <TouchableOpacity style={styles.fabMenuItem} onPress={() => openModal('new')}>
                 <Text style={styles.fabMenuText}>New Repo</Text>
                 <View style={styles.fabMenuIcon}>
                   <MaterialCommunityIcons name="plus" size={20} color={Palette.textOnAction} />
                 </View>
               </TouchableOpacity>
             </Animated.View>
+
+           
           </View>
         )}
         <TouchableOpacity style={styles.fab} onPress={toggleFab} activeOpacity={0.8}>
           <MaterialCommunityIcons name={isFabOpen ? "close" : "plus"} size={32} color={Palette.textOnAction} />
         </TouchableOpacity>
       </View>
+
+      {/* Modals */}
+      <P2PSharing visible={activeModal === 'p2p'} onClose={() => setActiveModal(null)} />
+      <ImportRepo visible={activeModal === 'clone'} onClose={() => setActiveModal(null)} />
+      <NewRepo visible={activeModal === 'new'} onClose={() => setActiveModal(null)} />
     </View>
   );
 }
