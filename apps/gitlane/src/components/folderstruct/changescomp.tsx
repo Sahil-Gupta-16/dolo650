@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Animated as RNAnimated } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Animated as RNAnimated, Modal, ScrollView } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Swipeable } from 'react-native-gesture-handler';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Palette, Typography } from '../../../Theme';
 import { statusMatrix, add, remove } from '@repo/gitlib';
 
@@ -68,7 +69,9 @@ const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onS
 };
 
 export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (msg: string) => void }) {
-  const [commitMsg, setCommitMsg] = React.useState('');
+  const [commitSummary, setCommitSummary] = React.useState('');
+  const [commitDescription, setCommitDescription] = React.useState('');
+  const [isCommitModalVisible, setIsCommitModalVisible] = React.useState(false);
   const [files, setFiles] = useState<ChangeFile[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -147,8 +150,9 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
   const modifiedCount = files.filter(f => f.status !== 'Staged').length;
 
   return (
-    <Animated.View entering={FadeInDown.duration(400)}>
-      <Text style={styles.statusOverview}>Swipe Right to Stage, Left to Unstage</Text>
+    <Animated.View entering={FadeInDown.duration(400)} style={{ flex: 1, paddingBottom: 100 }}>
+      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+        <Text style={styles.statusOverview}>Swipe Right to Stage, Left to Unstage</Text>
       
       <View style={styles.fileList}>
         {loading ? (
@@ -168,40 +172,82 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
         )}
       </View>
 
-      <Text style={styles.summaryText}>
-        {files.length} files • {stagedCount} staged • {modifiedCount} modified • +{totalAdded} -{totalRemoved}
-      </Text>
+        <Text style={styles.summaryText}>
+          {files.length} files • {stagedCount} staged • {modifiedCount} modified • +{totalAdded} -{totalRemoved}
+        </Text>
+        
+        <View style={styles.amendRow}>
+          <View style={styles.toggleOuter}>
+            <View style={styles.toggleInner} />
+          </View>
+          <Text style={styles.amendText}>Amend {stagedCount} staged files</Text>
+        </View>
+      </ScrollView>
 
-      <View style={styles.commitBox}>
-        <View style={styles.commitInputWrapper}>
-          <Text style={styles.commitInputPlaceholder}>{/* Keep input styling */}</Text>
-          <TextInput 
-            style={{ color: Palette.textPrimary, flex: 1, position: 'absolute', top: 0, bottom: 0, left: 12, right: 12 }}
-            placeholder="Write a commit message..."
-            placeholderTextColor={Palette.textSecondary}
-            value={commitMsg}
-            onChangeText={setCommitMsg}
-          />
-        </View>
-        <TouchableOpacity 
-          style={styles.commitBtn} 
-          onPress={() => {
-            if (onCommit && commitMsg.trim()) {
-              onCommit(commitMsg.trim());
-              setCommitMsg('');
-            }
-          }}
-        >
-          <Text style={styles.commitBtnText}>Commit</Text>
-        </TouchableOpacity>
-      </View>
+      <TouchableOpacity 
+        style={[styles.openModalBtn, stagedCount === 0 && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]} 
+        onPress={() => setIsCommitModalVisible(true)}
+        disabled={stagedCount === 0}
+      >
+        <Text style={[styles.openModalBtnText, stagedCount === 0 && { color: Palette.textSecondary }]}>Review & Commit</Text>
+      </TouchableOpacity>
       
-      <View style={styles.amendRow}>
-        <View style={styles.toggleOuter}>
-          <View style={styles.toggleInner} />
+      <Modal
+        visible={isCommitModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsCommitModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Animated.View entering={FadeInDown.duration(300)} style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Commit nicely</Text>
+              <TouchableOpacity onPress={() => setIsCommitModalVisible(false)}>
+                <MaterialCommunityIcons name="close" size={24} color={Palette.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.commitBox}>
+              <View style={styles.commitInputWrapper}>
+                <TextInput 
+                  style={styles.commitSummaryInput}
+                  placeholder="Summary (required)"
+                  placeholderTextColor={Palette.textSecondary}
+                  value={commitSummary}
+                  onChangeText={setCommitSummary}
+                />
+                <TextInput 
+                  style={styles.commitDescInput}
+                  placeholder="Description (optional)"
+                  placeholderTextColor={Palette.textSecondary}
+                  value={commitDescription}
+                  onChangeText={setCommitDescription}
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                />
+              </View>
+              <TouchableOpacity 
+                style={[styles.commitBtn, !commitSummary.trim() && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]} 
+                onPress={() => {
+                  if (onCommit && commitSummary.trim()) {
+                    const fullMessage = commitDescription.trim() 
+                      ? `${commitSummary.trim()}\n\n${commitDescription.trim()}` 
+                      : commitSummary.trim();
+                    onCommit(fullMessage);
+                    setCommitSummary('');
+                    setCommitDescription('');
+                    setIsCommitModalVisible(false);
+                  }
+                }}
+                disabled={!commitSummary.trim()}
+              >
+                <Text style={[styles.commitBtnText, !commitSummary.trim() && { color: Palette.textSecondary }]}>Commit to '{repo.branch || 'main'}'</Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
         </View>
-        <Text style={styles.amendText}>Amend {stagedCount} staged files</Text>
-      </View>
+      </Modal>
     </Animated.View>
   );
 }
@@ -226,11 +272,20 @@ const styles = StyleSheet.create({
   
   summaryText: { color: Palette.textSecondary, fontSize: 13, textAlign: 'center', marginBottom: 24 },
   
-  commitBox: { backgroundColor: Palette.surface, borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: Palette.border, marginBottom: 16 },
-  commitInputWrapper: { flex: 1, backgroundColor: Palette.background, padding: 12, borderRadius: 8, marginRight: 12 },
-  commitInputPlaceholder: { color: Palette.textSecondary, fontSize: 14 },
-  commitBtn: { backgroundColor: Palette.added, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 },
-  commitBtnText: { color: Palette.textOnAction, fontSize: 15, fontWeight: '700' },
+  commitBox: { },
+  commitInputWrapper: { backgroundColor: Palette.background, borderRadius: 8, borderWidth: 1, borderColor: Palette.border, marginBottom: 16, overflow: 'hidden' },
+  commitSummaryInput: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: Palette.border },
+  commitDescInput: { color: Palette.textPrimary, fontSize: 15, paddingHorizontal: 16, paddingVertical: 14, minHeight: 120 },
+  commitBtn: { backgroundColor: Palette.added, paddingVertical: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  commitBtnText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '800' },
+  
+  openModalBtn: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: Palette.added, paddingVertical: 16, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 16, shadowColor: Palette.added, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  openModalBtnText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '800' },
+  
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: Palette.surface, borderRadius: 24, padding: 24, borderWidth: 1, borderColor: Palette.border },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  modalTitle: { color: Palette.textPrimary, fontSize: 20, fontWeight: '800' },
   
   amendRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
   toggleOuter: { width: 36, height: 20, borderRadius: 10, backgroundColor: Palette.surface, borderWidth: 1, borderColor: Palette.border, justifyContent: 'center', paddingHorizontal: 2, marginRight: 12 },

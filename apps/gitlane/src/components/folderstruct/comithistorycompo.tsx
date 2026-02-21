@@ -30,7 +30,7 @@ export default function CommitHistoryTab({ repo }: { repo: any }) {
     let isMounted = true;
     const fetchCommits = async () => {
       try {
-        const history = await log({ fs: repo.fs, dir: repo.dir, depth: 50 });
+        const history = await log({ fs: repo.fs, dir: repo.dir, depth: 999999, ref: repo.branch });
         const mapped: CommitItem[] = history.map((c, index) => ({
           id: c.oid,
           msg: c.commit.message,
@@ -64,34 +64,39 @@ export default function CommitHistoryTab({ repo }: { repo: any }) {
 
   return (
     <Animated.View entering={FadeInDown.duration(400)}>
-      <View style={styles.commitSearchRow}>
-        <View style={styles.commitBranchBtn}>
-          <MaterialCommunityIcons name="source-branch" size={18} color={Palette.textPrimary} />
-          <Text style={styles.commitBranchText}>{repo.branch || 'main'}</Text>
-        </View>
-        <MaterialCommunityIcons name="magnify" size={24} color={Palette.textPrimary} />
-      </View>
-
       <View style={styles.timelineContainer}>
         {commits.map((commit, index) => (
           <View key={commit.id} style={styles.timelineRow}>
             {/* Vertical Line & Dot */}
             <View style={styles.timelineGraphics}>
-              <View style={[styles.timelineDot, commit.isLatest && styles.timelineDotActive]} />
-              {index !== commits.length - 1 && <View style={styles.timelineLine} />}
+              <View style={[
+                styles.timelineDot, 
+                commit.isLatest ? { borderColor: Palette.added } : { borderColor: Palette.primary }
+              ]} />
+              {index !== commits.length - 1 && (
+                <View style={[
+                  styles.timelineLine,
+                  commit.isLatest ? { backgroundColor: Palette.added } : { backgroundColor: Palette.primary }
+                ]} />
+              )}
             </View>
             
-            {/* Commit Card */}
-            <View style={styles.commitCard}>
-              <View style={styles.commitMsgRow}>
-                <Text style={styles.commitMsg} numberOfLines={1} ellipsizeMode="tail">{commit.msg}</Text>
+            {/* Commit Content */}
+            <View style={styles.commitContent}>
+              <View style={styles.commitHeader}>
+                <Text style={styles.commitMsg} numberOfLines={1}>{commit.msg}</Text>
                 {commit.badges.map((b: string) => (
-                  <View key={b} style={styles.commitSmallBadge}>
-                    <Text style={styles.commitSmallBadgeText}>{b}</Text>
+                  <View key={b} style={styles.commitBadge}>
+                    <MaterialCommunityIcons name="target" size={12} color={Palette.added} />
+                    <Text style={styles.commitBadgeText}>{b}</Text>
                   </View>
                 ))}
               </View>
-              <Text style={styles.commitMeta}>{commit.author} • {commit.timeAgo} • <Text style={{ fontFamily: Typography.mono }}>{commit.hash}</Text></Text>
+              <View style={styles.commitMetaBox}>
+                <Text style={styles.commitAuthor} numberOfLines={1}>{commit.author}</Text>
+                <Text style={styles.commitTime}>{commit.timeAgo}</Text>
+                <Text style={styles.commitHash}>{commit.hash}</Text>
+              </View>
             </View>
           </View>
         ))}
@@ -101,21 +106,20 @@ export default function CommitHistoryTab({ repo }: { repo: any }) {
 }
 
 const styles = StyleSheet.create({
-  commitSearchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Palette.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 24, borderWidth: 1, borderColor: Palette.border },
-  commitBranchBtn: { flexDirection: 'row', alignItems: 'center' },
-  commitBranchText: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600', marginLeft: 8 },
+  timelineContainer: { paddingLeft: 4, paddingBottom: 20 },
+  timelineRow: { flexDirection: 'row', alignItems: 'stretch' },
+  timelineGraphics: { width: 44, alignItems: 'center' },
+  timelineDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 3, backgroundColor: Palette.background, marginTop: 17, zIndex: 2 },
+  timelineLine: { width: 2, position: 'absolute', top: 31, bottom: -17 },
   
-  timelineContainer: { paddingLeft: 8 },
-  timelineRow: { flexDirection: 'row', marginBottom: 16 },
-  timelineGraphics: { width: 20, alignItems: 'center', marginRight: 16 },
-  timelineDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: Palette.textSecondary, zIndex: 2 },
-  timelineDotActive: { backgroundColor: Palette.added },
-  timelineLine: { width: 2, flex: 1, backgroundColor: Palette.border, position: 'absolute', top: 12, bottom: -28 },
+  commitContent: { flex: 1, paddingVertical: 12, paddingRight: 16, borderBottomWidth: 1, borderBottomColor: Palette.border + '80' },
+  commitHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
+  commitMsg: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600', flexShrink: 1, marginRight: 10, lineHeight: 22 },
+  commitBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.added + '15', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, borderWidth: 1, borderColor: Palette.added + '40' },
+  commitBadgeText: { color: Palette.added, fontSize: 11, fontWeight: '700', marginLeft: 4, fontFamily: Typography.mono },
   
-  commitCard: { flex: 1, backgroundColor: Palette.surface, borderRadius: 12, padding: 16, borderWidth: 1, borderColor: Palette.border },
-  commitMsgRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, paddingRight: 8 },
-  commitMsg: { color: Palette.textPrimary, fontSize: 16, fontWeight: '700', flexShrink: 1, marginRight: 8 },
-  commitSmallBadge: { backgroundColor: Palette.elevated, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: Palette.border },
-  commitSmallBadgeText: { color: Palette.textSecondary, fontSize: 10, fontWeight: '700' },
-  commitMeta: { color: Palette.textSecondary, fontSize: 14 },
+  commitMetaBox: { flexDirection: 'row', alignItems: 'center' },
+  commitAuthor: { color: Palette.textSecondary, fontSize: 13, marginRight: 10, flexShrink: 1 },
+  commitTime: { color: Palette.textSecondary, fontSize: 12, marginRight: 10 },
+  commitHash: { color: Palette.textSecondary, fontSize: 12, fontFamily: Typography.mono, opacity: 0.6 },
 });

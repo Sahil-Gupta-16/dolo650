@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
-import { Palette } from '../../../Theme';
+import { Palette, Typography } from '../../../Theme';
 import FileViewer from './fileviewer';
 import CodeEditor from '../codeeditor_nikhil/editor';
 import { log } from '@repo/gitlib';
@@ -53,6 +53,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             // Try fetching last commit for this specific file/folder
             let subtitle = isDir ? 'Folder' : 'File';
             try {
+              // @ts-ignore
               const history = await log({ fs: repo.fs, dir: repo.dir, filepath: itemPath, depth: 1 });
               if (history && history.length > 0) {
                 const commit = history[0].commit;
@@ -104,11 +105,8 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
   }, [repo, currentPath, selectedFile, isEditorOpen]);
 
   if (isEditorOpen) {
-    // If a file was selected right before opening editor, edit that file.
-    // Otherwise edit a dummy file or we can prompt to select.
-    // Assuming for now the user is editing the currentPath or the repo root text file.
-    const editPath = selectedFile || (currentPath ? `${currentPath}/new_file.txt` : `new_file.txt`);
-    return <CodeEditor repo={repo} filePath={editPath} onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
+    const editPath = selectedFile || "";
+    return <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
   }
 
   if (selectedFile) {
@@ -158,9 +156,13 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
       
       <View style={styles.fileList}>
         {loading ? (
-          <ActivityIndicator color={Palette.primary} style={{ margin: 24 }} />
+          <ActivityIndicator color={Palette.primary} style={{ margin: 32 }} />
         ) : items.length === 0 ? (
-          <Text style={{ padding: 24, textAlign: 'center', color: Palette.textSecondary }}>Empty directory</Text>
+          <View style={styles.emptyState}>
+            <MaterialCommunityIcons name="folder-open-outline" size={48} color={Palette.border} />
+            <Text style={styles.emptyStateText}>This directory is empty</Text>
+            <Text style={styles.emptyStateSub}>Add a new file to get started</Text>
+          </View>
         ) : (
           items.map((item, index) => (
             <TouchableOpacity 
@@ -191,19 +193,23 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
 
 const styles = StyleSheet.create({
   statusOverview: { color: Palette.textSecondary, fontSize: 14, marginBottom: 12 },
-  fileList: { backgroundColor: Palette.surface, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: Palette.border, marginBottom: 16 },
+  fileList: { backgroundColor: Palette.surface, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: Palette.border, marginBottom: 24 },
   borderBottom: { borderBottomWidth: 1, borderBottomColor: Palette.border },
 
-  breadcrumbRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, marginBottom: 8, zIndex: 10 },
-  breadcrumbText: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600' },
-  folderItemRow: { flexDirection: 'row', padding: 18, alignItems: 'center' },
-  folderItemIcon: { marginRight: 16 },
-  folderItemInfo: { flex: 1, paddingRight: 8 },
-  folderItemName: { color: Palette.textPrimary, fontSize: 17, fontWeight: '700', marginBottom: 4 },
-  folderItemSub: { color: Palette.textSecondary, fontSize: 13 },
-  folderItemSize: { color: Palette.textSecondary, fontSize: 13, marginRight: 8 },
+  breadcrumbRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, marginBottom: 12, zIndex: 10, paddingHorizontal: 4 },
+  breadcrumbText: { color: Palette.textPrimary, fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
+  folderItemRow: { flexDirection: 'row', padding: 20, alignItems: 'center' },
+  folderItemIcon: { marginRight: 18 },
+  folderItemInfo: { flex: 1, paddingRight: 12 },
+  folderItemName: { color: Palette.textPrimary, fontSize: 16, fontWeight: '700', marginBottom: 6 },
+  folderItemSub: { color: Palette.textSecondary, fontSize: 13, opacity: 0.8 },
+  folderItemSize: { color: Palette.textSecondary, fontSize: 13, marginRight: 12, fontFamily: Typography.mono, opacity: 0.7 },
 
-  dropdownMenu: { position: 'absolute', top: 32, right: 0, backgroundColor: Palette.surface, borderRadius: 12, borderWidth: 1, borderColor: Palette.border, minWidth: 200, padding: 8, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
-  dropdownMenuItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 8 },
+  emptyState: { padding: 40, alignItems: 'center', justifyContent: 'center' },
+  emptyStateText: { color: Palette.textSecondary, fontSize: 16, fontWeight: '600', marginTop: 16 },
+  emptyStateSub: { color: Palette.textSecondary, fontSize: 13, opacity: 0.7, marginTop: 4 },
+
+  dropdownMenu: { position: 'absolute', top: 32, right: 0, backgroundColor: Palette.surface, borderRadius: 16, borderWidth: 1, borderColor: Palette.border, minWidth: 220, padding: 8, elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12 },
+  dropdownMenuItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 10 },
   dropdownMenuText: { color: Palette.textPrimary, fontSize: 15, fontWeight: '600' },
 });
