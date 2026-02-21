@@ -16,6 +16,12 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>Git Test</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} />
       </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="merge-test">
+        <NativeTabs.Trigger.Label>Merge</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} />
+      </NativeTabs.Trigger>
     </NativeTabs>
+
   );
 }
