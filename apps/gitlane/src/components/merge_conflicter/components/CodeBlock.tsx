@@ -12,6 +12,44 @@ interface CodeBlockProps {
     prefixColor?: string;
 }
 
+const SyntaxPalette = {
+    keyword: '#ff7b72',
+    string: '#a5d6ff',
+    comment: '#8b949e',
+    number: '#d2a8ff',
+    function: '#d2a8ff',
+    operator: '#79c0ff',
+    default: '#c9d1d9',
+};
+
+const highlightSyntax = (text: string) => {
+    if (!text) return [<Text key="0" style={{ color: SyntaxPalette.default }}> </Text>];
+
+    const tokens = text.split(/(\s+|[{}()\[\].,;?:+\-*/%&|^!<>@=])/);
+
+    return tokens.map((token, i) => {
+        let color = SyntaxPalette.default;
+
+        if (/^(break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|function|if|import|in|instanceof|new|return|super|switch|this|throw|try|typeof|var|void|while|with|yield|enum|await|implements|package|protected|static|interface|private|public|let)$/.test(token)) {
+            color = SyntaxPalette.keyword;
+        } else if (/^(['"].*['"])$/.test(token)) {
+            color = SyntaxPalette.string;
+        } else if (/^\/\/.*/.test(token)) {
+            color = SyntaxPalette.comment;
+        } else if (/^\d+$/.test(token)) {
+            color = SyntaxPalette.number;
+        } else if (/^[\+\-\*\/\%\=\!\&\|\^\>\<]+$/.test(token)) {
+            color = SyntaxPalette.operator;
+        }
+
+        return (
+            <Text key={i} style={{ color, fontFamily: Typography.mono }}>
+                {token}
+            </Text>
+        );
+    });
+};
+
 export const CodeBlock: React.FC<CodeBlockProps> = ({
     code,
     highlightLines = [],
@@ -51,7 +89,9 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
                                     {prefix}
                                 </Text>
                             )}
-                            <Text style={styles.codeText}>{line || ' '}</Text>
+                            <View style={styles.codeLine}>
+                                {highlightSyntax(line)}
+                            </View>
                         </View>
                     );
                 })}
@@ -70,7 +110,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingHorizontal: 8,
         paddingVertical: 1,
-        minWidth: 300,
+        minWidth: 500,
     },
     lineNo: {
         width: 20,
@@ -85,6 +125,9 @@ const styles = StyleSheet.create({
         fontSize: 11,
         fontFamily: Typography.mono,
         marginRight: 4,
+    },
+    codeLine: {
+        flexDirection: 'row',
     },
     codeText: {
         color: Palette.textPrimary,
