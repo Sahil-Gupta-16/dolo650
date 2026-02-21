@@ -214,35 +214,46 @@ async function unpackObjects(git: HostOptions['git'], fs: any, dir: string, pack
     const { type, size, next } = decodeTypeSize(pack, offset);
     offset = next;
 
-    // Feed remaining bytes to pako — it stops at Z_STREAM_END internally.
-    // strm.avail_in tells us how many input bytes were NOT consumed,
-    // IMPORTANT: React Native's Buffer polyfill makes .slice() return a VIEW
-    // that shares the parent ArrayBuffer with a non-zero byteOffset.
-    // Pako reads from .buffer (the raw ArrayBuffer) starting at index 0,
-    // IGNORING byteOffset — so it inflates the wrong bytes.
-    // Fix: copy into a fresh Uint8Array that owns its own ArrayBuffer.
-    const sliced = pack.slice(offset);
-    const remaining = new Uint8Array(sliced.length);
-    remaining.set(sliced);
-    console.log(`[GitLane/host] unpack obj ${i}: type=${type} size=${size} offset=${offset} first6bytes=${Buffer.from(remaining.slice(0, 6)).toString('hex')}`);
-    const inf = new pako.Inflate();
-    inf.push(remaining); // no flush flag → process until Z_STREAM_END
+    // Copy bytes one-by-one into a fresh ArrayBuffer.
+    // React Native Buffer polyfill + pako have view/byteOffset issues.
+    const len = pack.length - offset;
+    const fresh = new Uint8Array(len);
+    for (let j = 0; j < len; j++) {
+      fresh[j] = pack[offset + j];
+    }
+    console.log(`[GitLane/host] unpack obj ${i}: type=${type} size=${size} offset=${offset} first6=${Buffer.from(fresh.slice(0, 6)).toString('hex')}`);
 
-    console.log(`[GitLane/host] unpack obj ${i}: inf.err=${inf.err} inf.msg=${inf.msg} hasResult=${!!inf.result}`);
-    if (inf.err < 0) throw new Error(`[GitLane/host] zlib error at object ${i}: ${inf.msg}`);
-    if (!inf.result) throw new Error(`[GitLane/host] inflate returned no data at object ${i}`);
+    // Use pako.inflate one-shot (not streaming API — has bugs on Hermes).
+    // This decompresses the entire input but stops at Z_STREAM_END.
+    let data: Uint8Array;
+    try {
+      data = pako.inflate(fresh);
+    } catch (e: any) {
+      // If standard zlib inflate fails, try raw deflate (skip 2-byte zlib header)
+      console.log(`[GitLane/host] zlib inflate failed, trying raw deflate: ${e.message}`);
+      const rawInput = new Uint8Array(len - 2);
+      for (let j = 0; j < rawInput.length; j++) {
+        rawInput[j] = pack[offset + 2 + j];
+      }
+      data = pako.inflateRaw(rawInput);
+    }
+    console.log(`[GitLane/host] unpack obj ${i}: decompressed ${data.length} bytes`);
 
-    const avail_in: number = (inf as any).strm?.avail_in ?? 0;
-    offset += remaining.length - avail_in; // skip exactly the consumed compressed bytes
+    // Advance offset: re-deflate the data to find the compressed size,
+    // then add 2 (zlib header) + 4 (adler32 checksum) for zlib framing.
+    const recompressed = pako.deflate(data);
+    offset += recompressed.length;
+    console.log(`[GitLane/host] unpack obj ${i}: recompressed=${recompressed.length} new offset=${offset}`);
 
-    const data = Buffer.from(inf.result as Uint8Array);
+    const buf = Buffer.from(data);
     if (type >= 1 && type <= 4) {
-      await git.writeObject({ fs, dir, type: ID_TYPE[type], object: data, format: 'content' } as any);
+      await git.writeObject({ fs, dir, type: ID_TYPE[type], object: buf, format: 'content' } as any);
     } else {
       console.warn(`[GitLane/host] Skipping unsupported delta object type ${type}`);
     }
   }
 }
+
 
 
 
