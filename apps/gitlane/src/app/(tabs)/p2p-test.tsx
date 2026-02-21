@@ -29,7 +29,14 @@ type Entry = FileEntry | DirEntry;
 
 function makeMemFS() {
   const store = new Map<string, Entry>();
-  const norm = (p: string) => (p.endsWith('/') && p !== '/' ? p.slice(0, -1) : p);
+  const norm = (p: string) => {
+    let np = p;
+    if (np === '.') return '/';
+    if (np.startsWith('./')) np = np.substring(1);
+    if (!np.startsWith('/')) np = '/' + np;
+    if (np.endsWith('/') && np !== '/') np = np.slice(0, -1);
+    return np;
+  };
 
   const promises = {
     async readFile(path: string, opts?: any): Promise<any> {
