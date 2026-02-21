@@ -1,18 +1,25 @@
-import React, { useRef, useState } from 'react';
+/**
+ * apps/gitlane/src/app/test/index.tsx
+ *
+ * P2P test screen — two modes:
+ *   HOST   → creates in-memory git repo, starts TCP server, shows URL + QR
+ *   CLIENT → opens camera, scans QR, shows the parsed URL
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import * as git from 'isomorphic-git';
-import { startHosting, HostResult } from '@repo/p2p';
+import { startHosting, useScanSession, HostResult } from '@repo/p2p';
 
-// ─── Tiny in-memory FS ──────────────────────────────────────────────────────
-// isomorphic-git only needs: readFile, writeFile, mkdir, rmdir, unlink,
-// readdir, stat, lstat, readlink, symlink.
-// This minimal impl is enough for init + commit + serving.
+// ─── Tiny in-memory FS ────────────────────────────────────────────────────────
 
 type FileEntry = { type: 'file'; content: Uint8Array; mode: number };
 type DirEntry = { type: 'dir'; mode: number };
@@ -20,43 +27,33 @@ type Entry = FileEntry | DirEntry;
 
 function makeMemFS() {
   const store = new Map<string, Entry>();
-
-  function normPath(p: string) {
-    return p.endsWith('/') && p !== '/' ? p.slice(0, -1) : p;
-  }
+  const norm = (p: string) => (p.endsWith('/') && p !== '/' ? p.slice(0, -1) : p);
 
   const promises = {
     async readFile(path: string, opts?: any): Promise<any> {
-      const e = store.get(normPath(path));
+      const e = store.get(norm(path));
       if (!e || e.type !== 'file') throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
       const enc = typeof opts === 'string' ? opts : opts?.encoding;
       return enc === 'utf8' ? Buffer.from(e.content).toString('utf8') : Buffer.from(e.content);
     },
-    async writeFile(path: string, data: any, opts?: any): Promise<void> {
-      const p = normPath(path);
-      let content: Uint8Array;
-      if (typeof data === 'string') content = Buffer.from(data, 'utf8');
-      else if (data instanceof Uint8Array) content = data;
-      else content = Buffer.from(data);
-      store.set(p, { type: 'file', content, mode: 0o100644 });
+    async writeFile(path: string, data: any): Promise<void> {
+      const content: Uint8Array =
+        typeof data === 'string' ? Buffer.from(data, 'utf8') :
+          data instanceof Uint8Array ? data :
+            Buffer.from(data);
+      store.set(norm(path), { type: 'file', content, mode: 0o100644 });
     },
     async mkdir(path: string): Promise<void> {
-      const p = normPath(path);
-      if (store.has(p)) {
-        const e = store.get(p)!;
-        if (e.type === 'dir') return; // already exists — no-op
-        throw Object.assign(new Error(`EEXIST: ${p}`), { code: 'EEXIST' });
-      }
+      const p = norm(path);
+      const e = store.get(p);
+      if (e?.type === 'dir') return;
+      if (e) throw Object.assign(new Error(`EEXIST: ${p}`), { code: 'EEXIST' });
       store.set(p, { type: 'dir', mode: 0o40755 });
     },
-    async rmdir(path: string): Promise<void> {
-      store.delete(normPath(path));
-    },
-    async unlink(path: string): Promise<void> {
-      store.delete(normPath(path));
-    },
+    async rmdir(path: string): Promise<void> { store.delete(norm(path)); },
+    async unlink(path: string): Promise<void> { store.delete(norm(path)); },
     async readdir(path: string): Promise<string[]> {
-      const dir = normPath(path);
+      const dir = norm(path);
       const prefix = dir === '/' ? '/' : `${dir}/`;
       const children = new Set<string>();
       for (const key of store.keys()) {
@@ -68,129 +65,187 @@ function makeMemFS() {
       }
       return [...children];
     },
-    async stat(path: string): Promise<any> {
-      return promises.lstat(path);
-    },
+    async stat(path: string): Promise<any> { return promises.lstat(path); },
     async lstat(path: string): Promise<any> {
-      const e = store.get(normPath(path));
+      const e = store.get(norm(path));
       if (!e) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
       const isDir = e.type === 'dir';
-      const size = isDir ? 0 : (e as FileEntry).content.length;
       return {
         type: isDir ? 'dir' : 'file',
         mode: e.mode,
-        size,
+        size: isDir ? 0 : (e as FileEntry).content.length,
         isFile: () => !isDir,
         isDirectory: () => isDir,
         isSymbolicLink: () => false,
-        ctimeMs: 0,
-        mtimeMs: 0,
+        ctimeMs: 0, mtimeMs: 0,
       };
     },
-    async readlink(path: string): Promise<string> {
-      throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
-    },
+    async readlink(): Promise<string> { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); },
     async symlink(target: string, path: string): Promise<void> {
-      store.set(normPath(path), { type: 'file', content: Buffer.from(target), mode: 0o120000 });
+      store.set(norm(path), { type: 'file', content: Buffer.from(target), mode: 0o120000 });
     },
   };
-
   return { promises };
 }
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// ─── Mode types ───────────────────────────────────────────────────────────────
 
-const REPO_NAME = 'test-repo';
-const DIR = `/${REPO_NAME}`;
+type Mode = 'landing' | 'host' | 'client';
 
-// ─── Component ────────────────────────────────────────────────────────────────
+// ─── Root ─────────────────────────────────────────────────────────────────────
 
-export default function HostTestScreen() {
-  const [logs, setLogs] = useState<string[]>(['Idle — tap "Start Host" to begin.']);
-  const [hostResult, setHostResult] = useState<HostResult | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+export default function P2PTestScreen() {
+  const [mode, setMode] = useState<Mode>('landing');
+
+  if (mode === 'host') return <HostScreen onBack={() => setMode('landing')} />;
+  if (mode === 'client') return <ClientScreen onBack={() => setMode('landing')} />;
+
+  return (
+    <View style={s.landing}>
+      <Text style={s.landingTitle}>GitLane P2P</Text>
+      <Text style={s.landingSub}>Choose your role</Text>
+      <TouchableOpacity style={s.roleBtn} onPress={() => setMode('host')}>
+        <Text style={s.roleIcon}>📡</Text>
+        <Text style={s.roleName}>Host</Text>
+        <Text style={s.roleDesc}>Share your repo over Wi-Fi</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={[s.roleBtn, s.clientBtn]} onPress={() => setMode('client')}>
+        <Text style={s.roleIcon}>📷</Text>
+        <Text style={s.roleName}>Client</Text>
+        <Text style={s.roleDesc}>Scan a QR to connect</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+// ─── Host Screen ──────────────────────────────────────────────────────────────
+
+function HostScreen({ onBack }: { onBack: () => void }) {
+  const [logs, setLogs] = useState<string[]>(['Starting…']);
+  const [result, setResult] = useState<HostResult | null>(null);
+  const [busy, setBusy] = useState(true);
+  const stopRef = useRef<(() => void) | null>(null);
 
   const log = (msg: string) => {
     console.log('[HostTest]', msg);
-    setLogs((prev) => {
-      const next = [...prev, msg];
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
-      return next;
-    });
+    setLogs(prev => [...prev, msg]);
   };
 
-  // ── Setup & start ──────────────────────────────────────────────────────────
+  useEffect(() => {
+    (async () => {
+      try {
+        const fs = makeMemFS();
+        const dir = '/test-repo';
+        await fs.promises.mkdir('/');
+        await fs.promises.mkdir(dir);
+        log('Initialising repo…');
+        await git.init({ fs, dir, defaultBranch: 'main' });
+        await fs.promises.writeFile(`${dir}/README.md`, '# GitLane Test Repo\n');
+        await git.add({ fs, dir, filepath: 'README.md' });
+        const sha = await git.commit({
+          fs, dir,
+          message: 'init',
+          author: { name: 'GitLane', email: 'test@gitlane.local' },
+        });
+        log(`Repo ready  HEAD: ${sha.slice(0, 8)}`);
 
-  const onStart = async () => {
-    if (hostResult) return;
-    setLogs(['Starting…']);
-
-    try {
-      const fs = makeMemFS();
-
-      log('Creating in-memory repo…');
-      await fs.promises.mkdir('/');
-      await fs.promises.mkdir(DIR);
-      await git.init({ fs, dir: DIR, defaultBranch: 'main' });
-
-      await fs.promises.writeFile(`${DIR}/README.md`, '# Test Repo\n\nCreated by GitLane P2P test.\n');
-      await git.add({ fs, dir: DIR, filepath: 'README.md' });
-      const sha = await git.commit({
-        fs,
-        dir: DIR,
-        message: 'Initial commit',
-        author: { name: 'GitLane Test', email: 'test@gitlane.local' },
-      });
-      log(`Repo ready  HEAD: ${sha.slice(0, 8)}`);
-
-      log('Starting TCP server on :7878…');
-      const result = await startHosting({ git, fs, dir: DIR, name: REPO_NAME });
-      setHostResult(result);
-
-      log(`✅ Live → ${result.url}`);
-      if (result.hotspotNote) log(`⚠️  ${result.hotspotNote}`);
-      log('');
-      log('Test from your laptop:');
-      log(`git clone ${result.url}`);
-      log('or:');
-      log(`curl -v "${result.url}/info/refs?service=git-upload-pack"`);
-    } catch (e: any) {
-      log(`❌ ${e?.message ?? String(e)}`);
-    }
-  };
-
-  const onStop = () => {
-    hostResult?.stop();
-    setHostResult(null);
-    log('Server stopped.');
-  };
-
-  // ── Render ─────────────────────────────────────────────────────────────────
+        log('Starting TCP server…');
+        const r = await startHosting({ git, fs, dir, name: 'test-repo' });
+        stopRef.current = r.stop;
+        setResult(r);
+        log(`✅  ${r.url}`);
+        if (r.hotspotNote) log(`⚠️  ${r.hotspotNote}`);
+      } catch (e: any) {
+        log(`❌  ${e?.message ?? e}`);
+      } finally {
+        setBusy(false);
+      }
+    })();
+    return () => { stopRef.current?.(); };
+  }, []);
 
   return (
-    <View style={s.container}>
-      <Text style={s.title}>P2P Host Test</Text>
+    <View style={s.screen}>
+      <View style={s.header}>
+        <TouchableOpacity onPress={() => { stopRef.current?.(); onBack(); }}>
+          <Text style={s.back}>← Back</Text>
+        </TouchableOpacity>
+        <Text style={s.headerTitle}>Host</Text>
+      </View>
 
-      <ScrollView ref={scrollRef} style={s.logBox} contentContainerStyle={s.logContent}>
-        {logs.map((line, i) => (
-          <Text key={i} style={s.logLine}>{line}</Text>
-        ))}
+      {/* QR + URL */}
+      {result && (
+        <View style={s.qrCard}>
+          <QRCode value={result.url} size={200} backgroundColor="#111" color="#00ff99" />
+          <Text selectable style={s.urlText}>{result.url}</Text>
+          <Text style={s.urlHint}>On same Wi-Fi:  git clone {result.url}</Text>
+        </View>
+      )}
+
+      {/* Log */}
+      <ScrollView style={s.logBox} contentContainerStyle={{ paddingBottom: 8 }}>
+        {logs.map((l, i) => <Text key={i} style={s.logLine}>{l}</Text>)}
       </ScrollView>
 
-      <View style={s.row}>
-        {!hostResult ? (
-          <TouchableOpacity style={s.btn} onPress={onStart}>
-            <Text style={s.btnText}>▶  Start Host</Text>
+      {busy && <ActivityIndicator color="#00ff99" style={{ marginBottom: 12 }} />}
+    </View>
+  );
+}
+
+// ─── Client Screen ────────────────────────────────────────────────────────────
+
+function ClientScreen({ onBack }: { onBack: () => void }) {
+  const { Scanner, result } = useScanSession();
+  const [scanResult, setScanResult] = useState<{ success: boolean; url?: string; error?: string } | null>(null);
+
+  useEffect(() => {
+    result.then(r => {
+      if (r.success) setScanResult({ success: true, url: r.url });
+      else setScanResult({ success: false, error: r.error });
+    });
+  }, [result]);
+
+  // After scan is done, show result
+  if (scanResult) {
+    return (
+      <View style={s.screen}>
+        <View style={s.header}>
+          <TouchableOpacity onPress={onBack}>
+            <Text style={s.back}>← Back</Text>
           </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[s.btn, s.stopBtn]} onPress={onStop}>
-            <Text style={s.btnText}>■  Stop Host</Text>
+          <Text style={s.headerTitle}>Client</Text>
+        </View>
+        <View style={s.resultCard}>
+          {scanResult.success ? (
+            <>
+              <Text style={s.resultIcon}>✅</Text>
+              <Text style={s.resultLabel}>Connected to host</Text>
+              <Text selectable style={s.resultUrl}>{scanResult.url}</Text>
+              <Text style={s.resultHint}>You can now clone or pull from this URL using isomorphic-git.</Text>
+            </>
+          ) : (
+            <>
+              <Text style={s.resultIcon}>❌</Text>
+              <Text style={s.resultLabel}>Scan failed</Text>
+              <Text style={s.resultError}>{scanResult.error}</Text>
+            </>
+          )}
+          <TouchableOpacity style={s.roleBtn} onPress={onBack}>
+            <Text style={[s.roleName, { fontSize: 15 }]}>Go Back</Text>
           </TouchableOpacity>
-        )}
-        <TouchableOpacity style={s.clearBtn} onPress={() => setLogs([])}>
-          <Text style={s.clearText}>Clear</Text>
-        </TouchableOpacity>
+        </View>
       </View>
+    );
+  }
+
+  // While scanning — Scanner fills the whole screen
+  return (
+    <View style={StyleSheet.absoluteFillObject}>
+      <Scanner />
+      {/* Small back button on top of camera */}
+      <TouchableOpacity style={s.scanBack} onPress={onBack}>
+        <Text style={s.back}>← Back</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -198,15 +253,46 @@ export default function HostTestScreen() {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0d0d0d', padding: 16 },
-  title: { color: '#fff', fontSize: 20, fontWeight: '700', marginBottom: 12 },
-  logBox: { flex: 1, backgroundColor: '#111', borderRadius: 8, padding: 10, marginBottom: 12 },
-  logContent: { paddingBottom: 8 },
-  logLine: { color: '#00ff99', fontFamily: 'monospace', fontSize: 12, lineHeight: 20 },
-  row: { flexDirection: 'row', gap: 10 },
-  btn: { flex: 1, backgroundColor: '#2563eb', padding: 14, borderRadius: 8, alignItems: 'center' },
-  stopBtn: { backgroundColor: '#dc2626' },
-  btnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  clearBtn: { backgroundColor: '#333', paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  clearText: { color: '#aaa', fontSize: 14 },
+  // Landing
+  landing: { flex: 1, backgroundColor: '#0d0d0d', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  landingTitle: { color: '#fff', fontSize: 32, fontWeight: '800', marginBottom: 6 },
+  landingSub: { color: '#888', fontSize: 16, marginBottom: 40 },
+  roleBtn: {
+    width: '100%', backgroundColor: '#1a1a2e', borderRadius: 16, padding: 24, marginBottom: 16,
+    borderWidth: 1, borderColor: '#2563eb', alignItems: 'center'
+  },
+  clientBtn: { borderColor: '#7c3aed' },
+  roleIcon: { fontSize: 36, marginBottom: 8 },
+  roleName: { color: '#fff', fontSize: 20, fontWeight: '700', marginBottom: 4 },
+  roleDesc: { color: '#aaa', fontSize: 13 },
+
+  // Shared screen
+  screen: { flex: 1, backgroundColor: '#0d0d0d' },
+  header: { flexDirection: 'row', alignItems: 'center', padding: 16, paddingTop: 12 },
+  back: { color: '#2563eb', fontSize: 16, marginRight: 16 },
+  headerTitle: { color: '#fff', fontSize: 18, fontWeight: '700' },
+
+  // Host
+  qrCard: {
+    alignItems: 'center', backgroundColor: '#111', margin: 16, borderRadius: 16, padding: 20,
+    borderWidth: 1, borderColor: '#222'
+  },
+  urlText: { color: '#00ff99', fontFamily: 'monospace', fontSize: 12, marginTop: 14, textAlign: 'center' },
+  urlHint: { color: '#666', fontSize: 11, marginTop: 6, textAlign: 'center' },
+  logBox: { flex: 1, backgroundColor: '#111', margin: 16, borderRadius: 8, padding: 10 },
+  logLine: { color: '#00ff99', fontFamily: 'monospace', fontSize: 11, lineHeight: 18 },
+
+  // Client result
+  resultCard: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
+  resultIcon: { fontSize: 52, marginBottom: 12 },
+  resultLabel: { color: '#fff', fontSize: 20, fontWeight: '700', marginBottom: 10 },
+  resultUrl: { color: '#00ff99', fontFamily: 'monospace', fontSize: 13, textAlign: 'center', marginBottom: 10 },
+  resultHint: { color: '#888', fontSize: 13, textAlign: 'center', marginBottom: 32 },
+  resultError: { color: '#f87171', fontSize: 15, marginBottom: 24 },
+
+  // Camera overlay back
+  scanBack: {
+    position: 'absolute', top: 52, left: 16, backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8
+  },
 });
