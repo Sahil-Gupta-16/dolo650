@@ -31,6 +31,9 @@ export default function AppTabs() {
           <TabTrigger name="git-test" href="/git-test" asChild>
             <TabButton>Git Test</TabButton>
           </TabTrigger>
+          <TabTrigger name="conflict" href="/conflict" asChild>
+            <TabButton>Conflict</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>
