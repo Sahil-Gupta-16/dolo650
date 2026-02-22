@@ -1,5 +1,10 @@
 {
   "android": {
     "package": "com.anonymous.x42"
+  },
+  "extra": {
+    "eas": {
+      "projectId": "3f8aee2d-0672-4939-84d5-9787dbabfc89"
+    }
   }
 }
