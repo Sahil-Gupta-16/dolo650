@@ -30,7 +30,7 @@ export const PremiumHeader: React.FC<PremiumHeaderProps> = ({
                 {/* Current branch (ours) */}
                 <View style={[styles.branchChip, styles.currentChip]}>
                     <MaterialCommunityIcons name="source-branch" size={13} color={Palette.added} />
-                    <Text style={[styles.branchLabel, { color: Palette.added }]}>base:</Text>
+                    <Text style={[styles.branchLabel, { color: Palette.added }]}>ours:</Text>
                     <Text style={[styles.branchName, { color: Palette.added }]}>{currentBranch}</Text>
                 </View>
 
@@ -39,7 +39,7 @@ export const PremiumHeader: React.FC<PremiumHeaderProps> = ({
                 {/* Incoming branch (theirs) */}
                 <View style={[styles.branchChip, styles.incomingChip]}>
                     <MaterialCommunityIcons name="source-branch-plus" size={13} color={Palette.accentBlue} />
-                    <Text style={[styles.branchLabel, { color: Palette.accentBlue }]}>compare:</Text>
+                    <Text style={[styles.branchLabel, { color: Palette.accentBlue }]}>theirs:</Text>
                     <Text style={[styles.branchName, { color: Palette.accentBlue }]}>{incomingBranch}</Text>
                 </View>
             </View>
