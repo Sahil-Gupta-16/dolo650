@@ -15,7 +15,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-import { useGitHubAuth, GitHubRepo } from '@repo/auth';
+import {
+    useGitHubAuth,
+    GitHubRepo,
+    WorkflowRun,
+    fetchWorkflowRuns,
+    rerunWorkflow,
+    getStoredToken,
+} from '@repo/auth';
 import { saveRepos, loadRepos, clearRepos } from '@/lib/db';
 import { Palette, Typography } from '../../../Theme';
 
@@ -32,7 +39,134 @@ function timeAgo(dateStr: string): string {
     return `${days}d ago`;
 }
 
-// ─── Sub-components ────────────────────────────────────────────────────────
+function conclusionColor(conclusion: WorkflowRun['conclusion'], status: WorkflowRun['status']): string {
+    if (status === 'in_progress' || status === 'queued' || status === 'waiting') return Palette.modified;
+    if (conclusion === 'success') return Palette.added;
+    if (conclusion === 'failure') return Palette.danger;
+    if (conclusion === 'cancelled') return Palette.textSecondary;
+    return Palette.textSecondary;
+}
+
+function conclusionIcon(conclusion: WorkflowRun['conclusion'], status: WorkflowRun['status']): string {
+    if (status === 'in_progress' || status === 'queued' || status === 'waiting') return 'progress-clock';
+    if (conclusion === 'success') return 'check-circle';
+    if (conclusion === 'failure') return 'close-circle';
+    if (conclusion === 'cancelled') return 'cancel';
+    return 'help-circle-outline';
+}
+
+function conclusionLabel(conclusion: WorkflowRun['conclusion'], status: WorkflowRun['status']): string {
+    if (status === 'in_progress') return 'Running';
+    if (status === 'queued' || status === 'waiting') return 'Queued';
+    if (conclusion === 'success') return 'Passed';
+    if (conclusion === 'failure') return 'Failed';
+    if (conclusion === 'cancelled') return 'Cancelled';
+    if (conclusion === 'skipped') return 'Skipped';
+    return status;
+}
+
+// ─── Actions detail section ────────────────────────────────────────────────
+
+function ActionsSection({ repoFullName }: { repoFullName: string }) {
+    const [runs, setRuns] = useState<WorkflowRun[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [rerunningId, setRerunningId] = useState<number | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            const token = await getStoredToken();
+            if (!token || cancelled) return;
+            try {
+                const data = await fetchWorkflowRuns(token, repoFullName);
+                if (!cancelled) setRuns(data);
+            } catch {
+                // silently fail
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [repoFullName]);
+
+    const handleRerun = async (run: WorkflowRun) => {
+        setRerunningId(run.id);
+        try {
+            const token = await getStoredToken();
+            if (!token) return;
+            await rerunWorkflow(token, repoFullName, run.id);
+            Alert.alert('Re-run triggered', `Workflow "${run.name}" #${run.run_number} is being re-run.`);
+            // Refresh runs
+            const data = await fetchWorkflowRuns(token, repoFullName);
+            setRuns(data);
+        } catch (e: any) {
+            Alert.alert('Re-run failed', e.message);
+        } finally {
+            setRerunningId(null);
+        }
+    };
+
+    if (loading) {
+        return (
+            <View style={styles.actionsLoading}>
+                <ActivityIndicator size="small" color={Palette.primary} />
+                <Text style={styles.actionsLoadingText}>Loading Actions...</Text>
+            </View>
+        );
+    }
+
+    if (runs.length === 0) {
+        return (
+            <View style={styles.actionsEmpty}>
+                <MaterialCommunityIcons name="robot-off-outline" size={16} color={Palette.textSecondary} />
+                <Text style={styles.actionsEmptyText}>No workflow runs</Text>
+            </View>
+        );
+    }
+
+    return (
+        <View style={styles.actionsContainer}>
+            <Text style={styles.actionsTitle}>RECENT ACTIONS</Text>
+            {runs.map((run) => {
+                const color = conclusionColor(run.conclusion, run.status);
+                const icon = conclusionIcon(run.conclusion, run.status);
+                const canRerun = run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled');
+
+                return (
+                    <View key={run.id} style={styles.runRow}>
+                        <MaterialCommunityIcons name={icon as any} size={16} color={color} />
+                        <View style={styles.runInfo}>
+                            <Text style={styles.runName} numberOfLines={1}>{run.name}</Text>
+                            <Text style={styles.runMeta}>
+                                #{run.run_number} · {run.head_branch} · {timeAgo(run.created_at)}
+                            </Text>
+                        </View>
+                        <View style={[styles.runStatusBadge, { backgroundColor: color + '22' }]}>
+                            <Text style={[styles.runStatusText, { color }]}>
+                                {conclusionLabel(run.conclusion, run.status)}
+                            </Text>
+                        </View>
+                        {canRerun && (
+                            <TouchableOpacity
+                                style={styles.rerunBtn}
+                                onPress={() => handleRerun(run)}
+                                disabled={rerunningId === run.id}
+                            >
+                                {rerunningId === run.id ? (
+                                    <ActivityIndicator size="small" color={Palette.primary} />
+                                ) : (
+                                    <MaterialCommunityIcons name="refresh" size={16} color={Palette.primary} />
+                                )}
+                            </TouchableOpacity>
+                        )}
+                    </View>
+                );
+            })}
+        </View>
+    );
+}
+
+// ─── Repo card ─────────────────────────────────────────────────────────────
 
 function RepoCard({
     repo,
@@ -47,10 +181,15 @@ function RepoCard({
 }) {
     const langColor = repo.language ? Palette.accentPurple : Palette.textSecondary;
     const isCloning = cloningId === repo.id;
+    const [expanded, setExpanded] = useState(false);
 
     return (
         <Animated.View entering={FadeInDown.delay(50 * index).duration(400)}>
-            <View style={styles.repoCard}>
+            <TouchableOpacity
+                style={styles.repoCard}
+                activeOpacity={0.85}
+                onPress={() => setExpanded(!expanded)}
+            >
                 {/* top row: name + visibility */}
                 <View style={styles.repoCardHeader}>
                     <MaterialCommunityIcons
@@ -77,6 +216,12 @@ function RepoCard({
                             {repo.private ? 'private' : 'public'}
                         </Text>
                     </View>
+                    <MaterialCommunityIcons
+                        name={expanded ? 'chevron-up' : 'chevron-down'}
+                        size={18}
+                        color={Palette.textSecondary}
+                        style={{ marginLeft: 6 }}
+                    />
                 </View>
 
                 {/* description */}
@@ -104,23 +249,34 @@ function RepoCard({
                     </View>
                 </View>
 
-                {/* Clone Locally button */}
-                <TouchableOpacity
-                    style={[styles.cloneBtn, isCloning && styles.cloneBtnDisabled]}
-                    activeOpacity={0.75}
-                    onPress={() => onCloneLocally(repo)}
-                    disabled={isCloning}
-                >
-                    {isCloning ? (
-                        <ActivityIndicator size="small" color={Palette.textOnAction} />
-                    ) : (
-                        <>
-                            <MaterialCommunityIcons name="download" size={16} color={Palette.textOnAction} style={{ marginRight: 6 }} />
-                            <Text style={styles.cloneBtnText}>Clone Locally</Text>
-                        </>
-                    )}
-                </TouchableOpacity>
-            </View>
+                {/* Expanded: Actions + Clone */}
+                {expanded && (
+                    <View style={styles.expandedSection}>
+                        {/* Actions detail */}
+                        <ActionsSection repoFullName={repo.full_name} />
+
+                        {/* Clone Locally button */}
+                        <TouchableOpacity
+                            style={[styles.cloneBtn, isCloning && styles.cloneBtnDisabled]}
+                            activeOpacity={0.75}
+                            onPress={(e) => {
+                                e.stopPropagation?.();
+                                onCloneLocally(repo);
+                            }}
+                            disabled={isCloning}
+                        >
+                            {isCloning ? (
+                                <ActivityIndicator size="small" color={Palette.textOnAction} />
+                            ) : (
+                                <>
+                                    <MaterialCommunityIcons name="download" size={16} color={Palette.textOnAction} style={{ marginRight: 6 }} />
+                                    <Text style={styles.cloneBtnText}>Clone Locally</Text>
+                                </>
+                            )}
+                        </TouchableOpacity>
+                    </View>
+                )}
+            </TouchableOpacity>
         </Animated.View>
     );
 }
@@ -311,6 +467,7 @@ export default function ProfileModal({ visible, onClose, onCloneRepo }: ProfileM
                                 ? `REPOSITORIES (${displayRepos.length})`
                                 : 'REPOSITORIES'}
                         </Text>
+                        <Text style={styles.sectionHint}>Tap a repo to see Actions & clone options</Text>
 
                         {loading && displayRepos.length === 0 ? (
                             <ActivityIndicator color={Palette.primary} style={{ marginTop: 32 }} />
@@ -453,6 +610,12 @@ const styles = StyleSheet.create({
         fontSize: 12,
         letterSpacing: 1.5,
         fontWeight: 'bold',
+        marginBottom: 4,
+    },
+    sectionHint: {
+        color: Palette.textSecondary,
+        fontSize: 11,
+        opacity: 0.6,
         marginBottom: 16,
     },
     repoCard: {
@@ -474,10 +637,67 @@ const styles = StyleSheet.create({
     visibilityBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
     visibilityText: { fontSize: 11, fontWeight: '700' },
     repoDesc: { color: Palette.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 10 },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 14 },
+    metaRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     langDot: { width: 10, height: 10, borderRadius: 5 },
     metaText: { color: Palette.textSecondary, fontSize: 12 },
+
+    // --- Expanded section ---
+    expandedSection: {
+        marginTop: 14,
+        borderTopWidth: 1,
+        borderTopColor: Palette.border,
+        paddingTop: 14,
+    },
+
+    // --- Actions ---
+    actionsContainer: { marginBottom: 14 },
+    actionsTitle: {
+        color: Palette.textSecondary,
+        fontSize: 10,
+        letterSpacing: 1.2,
+        fontWeight: 'bold',
+        marginBottom: 10,
+    },
+    actionsLoading: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 8,
+        marginBottom: 14,
+    },
+    actionsLoadingText: { color: Palette.textSecondary, fontSize: 12 },
+    actionsEmpty: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 8,
+        marginBottom: 14,
+    },
+    actionsEmptyText: { color: Palette.textSecondary, fontSize: 12 },
+    runRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Palette.elevated,
+        borderRadius: 12,
+        padding: 10,
+        marginBottom: 6,
+        gap: 8,
+    },
+    runInfo: { flex: 1 },
+    runName: { color: Palette.textPrimary, fontSize: 13, fontWeight: '600' },
+    runMeta: { color: Palette.textSecondary, fontSize: 11, marginTop: 2 },
+    runStatusBadge: {
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 8,
+    },
+    runStatusText: { fontSize: 10, fontWeight: '700' },
+    rerunBtn: {
+        padding: 6,
+        borderRadius: 8,
+        backgroundColor: Palette.primary + '18',
+    },
 
     // --- Clone button ---
     cloneBtn: {

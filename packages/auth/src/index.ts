@@ -72,6 +72,20 @@ export interface GitHubAuthState {
     isConnected: boolean;
 }
 
+// ─── Actions types ─────────────────────────────────────────────────────────
+
+export interface WorkflowRun {
+    id: number;
+    name: string;
+    head_branch: string;
+    status: 'queued' | 'in_progress' | 'completed' | 'waiting';
+    conclusion: 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | null;
+    html_url: string;
+    created_at: string;
+    updated_at: string;
+    run_number: number;
+}
+
 // ─── Secure storage helpers ────────────────────────────────────────────────
 
 export async function getStoredToken(): Promise<string | null> {
@@ -132,6 +146,48 @@ export async function fetchGitHubRepos(token: string): Promise<GitHubRepo[]> {
     );
     if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
     return res.json();
+}
+
+// ─── GitHub Actions API helpers ────────────────────────────────────────────
+
+export async function fetchWorkflowRuns(
+    token: string,
+    repoFullName: string,
+    perPage = 5,
+): Promise<WorkflowRun[]> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/actions/runs?per_page=${perPage}`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) {
+        if (res.status === 404) return []; // repo has no Actions
+        throw new Error(`GitHub Actions API error: ${res.status}`);
+    }
+    const data = await res.json();
+    return data.workflow_runs ?? [];
+}
+
+export async function rerunWorkflow(
+    token: string,
+    repoFullName: string,
+    runId: number,
+): Promise<void> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/actions/runs/${runId}/rerun`,
+        {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`Re-run failed: ${res.status}`);
 }
 
 /**
@@ -205,7 +261,7 @@ export function useGitHubAuth(
     const [request, response, promptAsync] = useAuthRequest(
         {
             clientId,
-            scopes: ['repo', 'user:email', 'read:user'],
+            scopes: ['repo', 'user:email', 'read:user', 'workflow'],
             redirectUri,
             // GitHub does not support PKCE, so we disable it:
             usePKCE: false,
