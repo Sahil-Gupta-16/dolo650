@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl, Modal, TextInput } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
@@ -48,6 +48,10 @@ export default function GitLaneHome() {
   const [selectedRepo, setSelectedRepo] = useState<any>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [user, setUser] = useState<GitHubUser | null>(null);
+
+  // New state to prompt for remote URL before push/pull if missing
+  const [remotePrompt, setRemotePrompt] = useState<{repoName: string, branchName: string, action: 'push'|'pull'} | null>(null);
+  const [remotePromptUrl, setRemotePromptUrl] = useState('');
 
   useEffect(() => {
     getStoredUser().then(setUser);
@@ -198,10 +202,7 @@ export default function GitLaneHome() {
       const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
       
       if (remotes.length === 0) {
-        Alert.alert(
-          'No Remote Configured', 
-          'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot push to a remote server.'
-        );
+        setRemotePrompt({ repoName, branchName, action: 'push' });
         return;
       }
       
@@ -230,10 +231,7 @@ export default function GitLaneHome() {
       const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
       
       if (remotes.length === 0) {
-        Alert.alert(
-          'No Remote Configured', 
-          'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot pull from a remote server.'
-        );
+        setRemotePrompt({ repoName, branchName, action: 'pull' });
         return;
       }
       
@@ -257,6 +255,28 @@ export default function GitLaneHome() {
     } catch (e: any) {
       console.error(e);
       Alert.alert('Pull Failed', e.message);
+    }
+  };
+
+  const handleSetRemoteAndProceed = async () => {
+    if (!remotePrompt || !remotePromptUrl.trim()) return;
+    try {
+      const { repoName, branchName, action } = remotePrompt;
+      const repo = getRepo(repoName);
+      await git.addRemote({ fs: repo.fs, dir: repo.dir, remote: 'origin', url: remotePromptUrl.trim() });
+      
+      const currentAction = action;
+      setRemotePrompt(null);
+      setRemotePromptUrl('');
+      
+      if (currentAction === 'push') {
+        await handlePushRepo(repoName, branchName);
+      } else {
+        await handlePullRepo(repoName, branchName);
+      }
+    } catch (e) {
+      console.error(e);
+      Alert.alert("Error", "Could not add remote to repository.");
     }
   };
 
@@ -431,6 +451,42 @@ export default function GitLaneHome() {
         onClose={() => setShowProfile(false)}
         onCloneRepo={handleCloneRepo}
       />
+
+      {/* Remote Prompt Modal for P2P/Local repos */}
+      <Modal visible={!!remotePrompt} transparent={true} animationType="fade" onRequestClose={() => setRemotePrompt(null)}>
+        <View style={styles.modalOverlay}>
+           <Animated.View entering={FadeInUp.duration(300)} style={styles.modalCard}>
+             <Text style={styles.modalTitle}>Set Cloud Remote URL</Text>
+             <Text style={[styles.sectionLabel, { padding: 0, marginTop: 10, textTransform: 'none', color: Palette.textSecondary }]}>
+               To {remotePrompt?.action} this repository, please configure a cloud remote (like a GitHub URL).
+             </Text>
+             
+             <TextInput 
+                style={[styles.input, { marginTop: 20 }]} 
+                placeholder="https://github.com/user/project.git" 
+                placeholderTextColor={Palette.textSecondary}
+                value={remotePromptUrl}
+                onChangeText={setRemotePromptUrl}
+                autoCapitalize="none"
+              />
+              
+              <View style={{flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10}}>
+                <TouchableOpacity onPress={() => { setRemotePrompt(null); setRemotePromptUrl(''); }} style={{padding: 12, marginRight: 8}}>
+                   <Text style={{color: Palette.textSecondary, fontWeight: '700'}}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                   onPress={handleSetRemoteAndProceed} 
+                   style={{backgroundColor: remotePromptUrl ? Palette.primary : Palette.surface, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, borderWidth: remotePromptUrl ? 0 : 1, borderColor: Palette.border}}
+                   disabled={!remotePromptUrl.trim()}
+                >
+                   <Text style={{color: remotePromptUrl ? '#fff' : Palette.textSecondary, fontWeight: '800'}}>
+                     Save & {remotePrompt?.action === 'push' ? 'Push' : 'Pull'}
+                   </Text>
+                </TouchableOpacity>
+              </View>
+           </Animated.View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -503,4 +559,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 12,
   },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: Palette.surface, borderRadius: 24, padding: 24, borderWidth: 1, borderColor: Palette.border },
+  modalTitle: { color: Palette.textPrimary, fontSize: 20, fontWeight: '800' },
+  input: { backgroundColor: Palette.background, borderWidth: 1, borderColor: Palette.border, borderRadius: 12, padding: 16, color: Palette.textPrimary },
 });
