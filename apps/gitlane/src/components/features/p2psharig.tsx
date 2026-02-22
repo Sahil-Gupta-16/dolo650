@@ -356,7 +356,7 @@ const styles = StyleSheet.create({
   qrContainer: { alignItems: 'center', padding: 20, backgroundColor: Palette.background, borderRadius: 16, marginBottom: 16 },
   urlText: { color: Palette.textPrimary, fontSize: 12, marginTop: 16, fontFamily: 'monospace' },
   hintText: { color: Palette.textSecondary, fontSize: 11, marginTop: 8, textAlign: 'center' },
-  scannerContainer: { height: 250, borderRadius: 16, overflow: 'hidden', backgroundColor: Palette.background },
+  scannerContainer: { height: 400, borderRadius: 16, overflow: 'hidden', backgroundColor: Palette.background },
   errorText: { color: Palette.danger, textAlign: 'center', marginTop: 16 },
   logContainer: { backgroundColor: Palette.background, borderRadius: 12, padding: 12, marginTop: 16, maxHeight: 100 },
   logText: { color: Palette.textSecondary, fontSize: 11, fontFamily: 'monospace', marginBottom: 4 },
