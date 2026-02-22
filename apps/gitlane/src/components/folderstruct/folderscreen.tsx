@@ -167,7 +167,7 @@ export default function FolderScreen({
   const exactMatch = branches.find(b => b.toLowerCase() === branchSearchQuery.trim().toLowerCase());
 
   return (
-    <View style={[styles.container, { paddingTop: 10, paddingBottom: insets.bottom }]}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingTop: 10, paddingBottom: Math.max(insets.bottom, 100) }} stickyHeaderIndices={[2]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn}>
@@ -239,24 +239,18 @@ export default function FolderScreen({
       </View>
 
       {/* Tab Content */}
-      <View style={{ flex: 1, paddingHorizontal: 20 }}>
+      <View style={{ paddingHorizontal: 20 }}>
         {activeTab === 'Folder Structure' && (
-          <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
-            <FolderStructureTab key={`folder-${currentBranch}`} repo={repoData} />
-          </ScrollView>
+          <FolderStructureTab key={`folder-${currentBranch}`} repo={repoData} />
         )}
         {activeTab === 'Changes' && (
           <ChangesTab key={`changes-${currentBranch}`} repo={repoData} onCommit={onCommit} />
         )}
         {activeTab === 'Commit History' && (
-          <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
-            <CommitHistoryTab key={`commits-${currentBranch}`} repo={repoData} />
-          </ScrollView>
+          <CommitHistoryTab key={`commits-${currentBranch}`} repo={repoData} />
         )}
         {activeTab === 'Git Log' && (
-          <View style={{ flex: 1, paddingBottom: 100 }}>
-            <GitLogTab key={`log-${currentBranch}`} repo={repoData} />
-          </View>
+          <GitLogTab key={`log-${currentBranch}`} repo={repoData} />
         )}
         {activeTab === 'Merge' && (
           <MergeTab key={`merge-${currentBranch}`} repo={repoData} onCommit={onCommit} />
@@ -333,7 +327,7 @@ export default function FolderScreen({
           </View>
         </View>
       </Modal>
-    </View>
+    </ScrollView>
   );
 }
 

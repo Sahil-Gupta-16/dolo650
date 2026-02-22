@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Modal } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
@@ -25,6 +26,7 @@ function timeAgo(date: Date) {
 type FileItem = { id: string; name: string; isDir: boolean; size?: string; icon: string; subtitle: string; path: string };
 
 export default function FolderStructureTab({ repo }: { repo: any }) {
+  const insets = useSafeAreaInsets();
   const [currentPath, setCurrentPath] = useState('');
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,13 +95,15 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
     return () => { isMounted = false; };
   }, [repo, currentPath, selectedFile, isEditorOpen]);
 
-  if (isEditorOpen) {
+  if (isEditorOpen || selectedFile) {
     const editPath = selectedFile || "";
-    return <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} mode="edit" onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />;
-  }
-
-  if (selectedFile) {
-    return <CodeEditor repo={repo} filePath={selectedFile} currentPath={currentPath} mode="edit" onBack={() => setSelectedFile(null)} />;
+    return (
+      <Modal visible={true} animationType="slide" transparent={false} onRequestClose={() => { setIsEditorOpen(false); setSelectedFile(null); }}>
+        <View style={{ flex: 1, backgroundColor: Palette.background, paddingTop: Math.max(insets.top, 10), paddingBottom: insets.bottom }}>
+          <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} mode="edit" onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />
+        </View>
+      </Modal>
+    );
   }
 
   const navigateUp = () => {
