@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="fastlane.lanes">
+    
+    
+    
+      
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000564831">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="1: google_play_track_version_codes" time="1.989158911">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="2: increment_version_code" time="0.001282002">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="3: bun run sync" time="2.309584419">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="4: clean" time="22.382775955">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="5: bundleRelease" time="473.890532485">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="6: upload_to_play_store" time="46.429535704">
+        
+      </testcase>
+    
+  </testsuite>
+</testsuites>
