@@ -6,8 +6,8 @@ import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanim
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
-import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log } from '@repo/gitlib';
-import { getStoredToken } from '@repo/auth';
+import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log, getConfig } from '@repo/gitlib';
+import { getStoredToken, getStoredUser, GitHubUser } from '@repo/auth';
 
 function timeAgo(date: Date) {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
@@ -46,6 +46,11 @@ export default function GitLaneHome() {
   const [activeModal, setActiveModal] = useState<'p2p' | 'clone' | 'new' | null>(null);
   const [selectedRepo, setSelectedRepo] = useState<any>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [user, setUser] = useState<GitHubUser | null>(null);
+
+  useEffect(() => {
+    getStoredUser().then(setUser);
+  }, []);
 
   const loadRepos = useCallback(async (isRefresh = false) => {
     if (isRefresh) setIsRefreshing(true);
@@ -56,6 +61,10 @@ export default function GitLaneHome() {
           let branch = "main";
           let lastCommit = "No commits yet";
           let isClean = true;
+          let originType = 'local';
+          let originName = 'Local Repo';
+          let originIcon = 'folder-outline';
+          let originColor = Palette.textSecondary;
 
           try {
             const repoData = getRepo(name);
@@ -86,6 +95,26 @@ export default function GitLaneHome() {
               isClean = true;
             }
 
+            // Origin Type
+            try {
+              const remoteUrl = await getConfig({ fs: repoData.fs, dir: repoData.dir, path: 'remote.origin.url' });
+              if (remoteUrl) {
+                if (remoteUrl.includes('github.com')) {
+                  originType = 'github';
+                  originName = 'GitHub Cloned';
+                  originIcon = 'github';
+                  originColor = '#ffffff';
+                } else if (remoteUrl.startsWith('http://')) {
+                  originType = 'p2p';
+                  originName = 'P2P Synced';
+                  originIcon = 'wifi-sync';
+                  originColor = Palette.primary;
+                }
+              }
+            } catch (e) {
+              // no remote set
+            }
+
           } catch (repoErr) {
             console.error(`Error loading state for ${name}`, repoErr);
           }
@@ -97,6 +126,10 @@ export default function GitLaneHome() {
             status: isClean ? "clean" : "modified",
             lastCommit: lastCommit,
             path: `users/gitlane/${name}`,
+            originType,
+            originName,
+            originIcon,
+            originColor,
             color: '#58a6ff'
           };
         })
@@ -150,7 +183,7 @@ export default function GitLaneHome() {
         fs: repo.fs,
         dir: repo.dir,
         message,
-        author: { name: 'gitlane', email: 'test@gitlane.dev' },
+        author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
       });
       loadRepos();
     } catch (e) {
@@ -162,11 +195,14 @@ export default function GitLaneHome() {
     try {
       Alert.alert('Pushing...', `Pushing branch '${branchName}' to remote.`);
       const repo = getRepo(repoName);
+      const token = await getStoredToken();
+      if (!token) throw new Error("Not logged in to GitHub!");
+
       await push({
         fs: repo.fs,
         dir: repo.dir,
         branch: branchName,
-        onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
+        onAuth: () => ({ username: token, password: 'x-oauth-basic' })
       });
       Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
     } catch (e: any) {
@@ -179,12 +215,14 @@ export default function GitLaneHome() {
     try {
       Alert.alert('Pulling...', `Pulling branch '${branchName}' from remote.`);
       const repo = getRepo(repoName);
+      const token = await getStoredToken();
+      
       const res = await pullWithConflictDetection({
         fs: repo.fs,
         dir: repo.dir,
         ref: branchName,
-        author: { name: 'gitlane', email: 'test@gitlane.dev' },
-        onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
+        author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
+        ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {})
       });
 
       if (res.status === 'conflict') {
@@ -249,14 +287,25 @@ export default function GitLaneHome() {
       >
         {/* 1. Header */}
         <Animated.View entering={FadeInDown.duration(600)} style={styles.header}>
-          <Text style={styles.title}>GitLane</Text>
+          <View>
+            <Text style={styles.title}>GitLane</Text>
+            {user ? (
+               <Animated.Text entering={FadeInDown.delay(200)} style={styles.greeting}>
+                 Welcome back, <Text style={styles.greetingName}>{user.name || user.login}</Text> 
+               </Animated.Text>
+            ) : null}
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <TouchableOpacity
               style={styles.headerIconBtn}
               onPress={() => setShowProfile(true)}
               activeOpacity={0.7}
             >
-              <MaterialCommunityIcons name="account-circle-outline" size={26} color={Palette.textSecondary} />
+              {user?.avatar_url ? (
+                <Animated.Image source={{ uri: user.avatar_url }} style={styles.avatarImg} />
+              ) : (
+                <MaterialCommunityIcons name="account-circle-outline" size={26} color={Palette.textSecondary} />
+              )}
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -276,7 +325,7 @@ export default function GitLaneHome() {
         </Animated.View> */}
 
         {/* 3. Repo List [cite: 148] */}
-        <Text style={styles.sectionLabel}>RECENT REPOSITORIES</Text>
+        <Text style={styles.sectionLabel}>REPOSITORIES</Text>
 
         {repos.map((repo, index) => (
           <Animated.View
@@ -284,7 +333,13 @@ export default function GitLaneHome() {
             entering={FadeInDown.delay(100 * index).duration(600)}
           >
             <TouchableOpacity style={styles.repoCard} activeOpacity={0.7} onPress={() => setSelectedRepo(repo)}>
-              <Text style={styles.repoName}>{repo.name}</Text>
+              <View style={styles.repoHeaderRow}>
+                 <Text style={styles.repoName}>{repo.name}</Text>
+                 <View style={[styles.originBadge, { borderColor: repo.originColor + '44' }]}>
+                   <MaterialCommunityIcons name={repo.originIcon} size={14} color={repo.originColor} style={{ marginRight: 4 }} />
+                   <Text style={[styles.originText, { color: repo.originColor }]}>{repo.originName}</Text>
+                 </View>
+              </View>
 
               <View style={styles.metaRow}>
                 <View style={[styles.branchBadge, { backgroundColor: repo.color + '22' }]}>
@@ -293,11 +348,14 @@ export default function GitLaneHome() {
 
                 <View style={styles.statusIndicator}>
                   <View style={[styles.dot, { backgroundColor: repo.status === 'clean' ? Palette.added : Palette.modified }]} />
-                  <Text style={styles.pathText}>{repo.path || 'root'}</Text>
+                  <Text style={styles.pathText}>{repo.status === 'clean' ? 'Ready' : 'Changes'}</Text>
                 </View>
               </View>
-
-              <Text style={styles.commitText}>{repo.lastCommit}</Text>
+              
+              <View style={styles.cardFooter}>
+                 <MaterialCommunityIcons name="source-commit" size={14} color={Palette.textSecondary} style={{ marginRight: 6 }} />
+                 <Text style={styles.commitText}>{repo.lastCommit}</Text>
+              </View>
             </TouchableOpacity>
           </Animated.View>
         ))}
@@ -363,7 +421,10 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   title: { color: Palette.textPrimary, fontSize: 28, fontWeight: '800' },
-  headerIconBtn: { padding: 8, marginLeft: 4 },
+  headerIconBtn: { padding: 4, marginLeft: 4 },
+  avatarImg: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: Palette.border },
+  greeting: { color: Palette.textSecondary, fontSize: 16, marginTop: 6, fontWeight: '500' },
+  greetingName: { color: Palette.textPrimary, fontWeight: '700' },
   scrollContent: {},
   p2pBanner: {
     backgroundColor: Palette.primary,
@@ -376,23 +437,32 @@ const styles = StyleSheet.create({
   p2pIconBg: { backgroundColor: 'rgba(255,255,255,0.2)', padding: 10, borderRadius: 14 },
   p2pTitle: { color: Palette.textOnAction, fontWeight: '700', fontSize: 16 },
   p2pSub: { color: Palette.textOnAction, fontSize: 12, opacity: 0.8 },
-  sectionLabel: { color: Palette.textSecondary, marginBottom: 16, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
+  sectionLabel: { color: Palette.textSecondary, marginBottom: 16,padding:10, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
   repoCard: {
     backgroundColor: Palette.surface,
     padding: 20,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: '#30363d',
     marginBottom: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4
   },
-  repoName: { color: Palette.textPrimary, fontSize: 18, fontWeight: '700', marginBottom: 8 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  branchBadge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 10, marginRight: 12 },
+  repoHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 },
+  repoName: { color: Palette.textPrimary, fontSize: 18, fontWeight: '700', flex: 1, marginRight: 8 },
+  originBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.background, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, borderWidth: 1 },
+  originText: { fontSize: 11, fontWeight: '700' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  branchBadge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 8, marginRight: 12 },
   branchText: { fontSize: 12, fontWeight: '800', fontFamily: Typography.mono },
-  statusIndicator: { flexDirection: 'row', alignItems: 'center' },
+  statusIndicator: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.background, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
-  pathText: { color: Palette.textSecondary, fontSize: 12 },
-  commitText: { color: Palette.textSecondary, fontSize: 13, opacity: 0.6 },
+  pathText: { color: Palette.textSecondary, fontSize: 12, fontWeight: '600' },
+  cardFooter: { flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: Palette.border },
+  commitText: { color: Palette.textSecondary, fontSize: 13, fontWeight: '500' },
   fabWrapper: { position: 'absolute', right: 24, alignItems: 'flex-end' },
   fabMenu: { marginBottom: 16, alignItems: 'flex-end' },
   fabMenuItem: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
