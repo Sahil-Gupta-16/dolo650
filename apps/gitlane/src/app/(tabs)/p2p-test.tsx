@@ -20,88 +20,7 @@ import QRCode from 'react-native-qrcode-svg';
 import * as git from 'isomorphic-git';
 import { startHosting, useScanSession, HostResult } from '@repo/p2p';
 import { clone, pull, push, add, commit } from '@repo/gitlib';
-
-// ─── Tiny in-memory FS ────────────────────────────────────────────────────────
-
-type FileEntry = { type: 'file'; content: Uint8Array; mode: number };
-type DirEntry = { type: 'dir'; mode: number };
-type Entry = FileEntry | DirEntry;
-
-function makeMemFS() {
-  const store = new Map<string, Entry>();
-  const norm = (p: string) => {
-    let np = p;
-    if (np === '.') return '/';
-    if (np.startsWith('./')) np = np.substring(1);
-    if (!np.startsWith('/')) np = '/' + np;
-    if (np.endsWith('/') && np !== '/') np = np.slice(0, -1);
-    return np;
-  };
-
-  const promises = {
-    async readFile(path: string, opts?: any): Promise<any> {
-      const e = store.get(norm(path));
-      if (!e || e.type !== 'file') throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
-      const enc = typeof opts === 'string' ? opts : opts?.encoding;
-      return enc === 'utf8' ? Buffer.from(e.content).toString('utf8') : Buffer.from(e.content);
-    },
-    async writeFile(path: string, data: any): Promise<void> {
-      const p = norm(path);
-      let content: Uint8Array;
-      if (typeof data === 'string') {
-        content = Buffer.from(data, 'utf8');
-      } else if (data && (data instanceof Uint8Array || data.buffer instanceof ArrayBuffer)) {
-        content = new Uint8Array(data.length);
-        for (let i = 0; i < data.length; i++) content[i] = data[i];
-      } else {
-        content = Buffer.from(data);
-      }
-      store.set(p, { type: 'file', content, mode: 0o100644 });
-    },
-    async mkdir(path: string): Promise<void> {
-      const p = norm(path);
-      const e = store.get(p);
-      if (e?.type === 'dir') return;
-      if (e) throw Object.assign(new Error(`EEXIST: ${p}`), { code: 'EEXIST' });
-      store.set(p, { type: 'dir', mode: 0o40755 });
-    },
-    async rmdir(path: string): Promise<void> { store.delete(norm(path)); },
-    async unlink(path: string): Promise<void> { store.delete(norm(path)); },
-    async readdir(path: string): Promise<string[]> {
-      const dir = norm(path);
-      const prefix = dir === '/' ? '/' : `${dir}/`;
-      const children = new Set<string>();
-      for (const key of store.keys()) {
-        if (key === dir) continue;
-        if (key.startsWith(prefix)) {
-          const rest = key.slice(prefix.length);
-          if (!rest.includes('/')) children.add(rest);
-        }
-      }
-      return [...children];
-    },
-    async stat(path: string): Promise<any> { return promises.lstat(path); },
-    async lstat(path: string): Promise<any> {
-      const e = store.get(norm(path));
-      if (!e) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
-      const isDir = e.type === 'dir';
-      return {
-        type: isDir ? 'dir' : 'file',
-        mode: e.mode,
-        size: isDir ? 0 : (e as FileEntry).content.length,
-        isFile: () => !isDir,
-        isDirectory: () => isDir,
-        isSymbolicLink: () => false,
-        ctimeMs: 0, mtimeMs: 0,
-      };
-    },
-    async readlink(): Promise<string> { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); },
-    async symlink(target: string, path: string): Promise<void> {
-      store.set(norm(path), { type: 'file', content: Buffer.from(target), mode: 0o120000 });
-    },
-  };
-  return { promises };
-}
+import { createRepo, deleteRepo } from '@repo/repo-fs';
 
 // ─── Mode types ───────────────────────────────────────────────────────────────
 
@@ -149,13 +68,12 @@ function HostScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     (async () => {
       try {
-        const fs = makeMemFS();
-        const dir = '/test-repo';
-        await fs.promises.mkdir('/');
-        await fs.promises.mkdir(dir);
+        const repo = createRepo('p2p-host-temp');
+        const fs = repo.fs;
+        const dir = repo.dir;
         log('Initialising repo…');
         await git.init({ fs, dir, defaultBranch: 'main' });
-        await fs.promises.writeFile(`${dir}/README.md`, '# GitLane Test Repo\n');
+        await fs.writeFile(`${dir}/README.md`, '# GitLane Test Repo\n', { encoding: 'utf8' });
         await git.add({ fs, dir, filepath: 'README.md' });
         const sha = await git.commit({
           fs, dir,
@@ -176,13 +94,13 @@ function HostScreen({ onBack }: { onBack: () => void }) {
         setBusy(false);
       }
     })();
-    return () => { stopRef.current?.(); };
+    return () => { stopRef.current?.(); deleteRepo('p2p-host-temp'); };
   }, []);
 
   return (
     <View style={s.screen}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => { stopRef.current?.(); onBack(); }}>
+        <TouchableOpacity onPress={() => { stopRef.current?.(); deleteRepo('p2p-host-temp'); onBack(); }}>
           <Text style={s.back}>← Back</Text>
         </TouchableOpacity>
         <Text style={s.headerTitle}>Host</Text>
@@ -217,8 +135,8 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [editText, setEditText] = useState('');
   
-  const fsRef = useRef<ReturnType<typeof makeMemFS> | null>(null);
-  const dirRef = useRef<string>('/client-repo');
+  const fsRef = useRef<any>(null);
+  const dirRef = useRef<string>('');
 
   const logMsg = (msg: string) => {
     console.log('[ClientTest]', msg);
@@ -237,28 +155,31 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
     setBusy(true);
     setLogs([]);
     try {
-      const fs = makeMemFS();
+      const repo = createRepo('p2p-client-temp');
+      const fs = repo.fs;
+      const dir = repo.dir;
       fsRef.current = fs;
-      const dir = dirRef.current;
-      
-      await fs.promises.mkdir('/');
-      await fs.promises.mkdir(dir);
+      dirRef.current = dir;
       
       logMsg(`Cloning from ${scanResult.url}...`);
       await clone({ fs, dir, url: scanResult.url });
-      logMsg('✅ Clone complete');
+      logMsg('Clone complete');
+      
+      // Check remotes after clone
+      const remotes = await git.listRemotes({ fs, dir });
+      logMsg(`Remotes after clone: ${remotes.map((r: any) => `${r.remote}=${r.url}`).join(', ') || 'none'}`);
       
       // Read the README to show in editor
       try {
-        const content = await fs.promises.readFile(`${dir}/README.md`, 'utf8');
-        setEditText(content);
-      } catch {
+        const content = await fs.readFile(`${dir}/README.md`, 'utf8');
+        setEditText(content as string);
+        } catch {
         setEditText('# New File\n');
-      }
+        }
       
       setCloned(true);
     } catch (e: any) {
-      logMsg(`❌ Clone failed: ${e?.message ?? e}`);
+      logMsg(`Clone failed: ${e?.message ?? e}`);
     } finally {
       setBusy(false);
     }
@@ -268,21 +189,29 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
     if (!fsRef.current) return;
     setBusy(true);
     try {
-      logMsg('Pulling changes...');
+      
+      // Check remotes
+      const remotes = await git.listRemotes({ fs: fsRef.current, dir: dirRef.current });
+      
+      if (remotes.length === 0) {
+        logMsg('No remote configured');
+        return;
+      }
+      
       await pull({
         fs: fsRef.current,
         dir: dirRef.current,
         author: { name: 'GitLane', email: 'test@gitlane.local' },
       });
-      logMsg('✅ Pull complete');
+      logMsg('Pull complete');
       
       // Refresh editor content
       try {
-        const content = await fsRef.current.promises.readFile(`${dirRef.current}/README.md`, 'utf8');
-        setEditText(content);
+        const content = await fsRef.current.readFile(`${dirRef.current}/README.md`, 'utf8');
+        setEditText(content as string);
       } catch {}
     } catch (e: any) {
-      logMsg(`❌ Pull failed: ${e?.message ?? e}`);
+      logMsg(`Pull failed: ${e?.message ?? e}`);
     } finally {
       setBusy(false);
     }
@@ -292,8 +221,17 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
     if (!fsRef.current) return;
     setBusy(true);
     try {
+      
+      // Check remotes
+      const remotes = await git.listRemotes({ fs: fsRef.current, dir: dirRef.current });
+      
+      if (remotes.length === 0) {
+        logMsg('No remote configured');
+        return;
+      }
+      
       // Save current edit
-      await fsRef.current.promises.writeFile(`${dirRef.current}/README.md`, editText);
+      await fsRef.current.writeFile(`${dirRef.current}/README.md`, editText, { encoding: 'utf8' });
       logMsg('Saved changes');
       
       // Add and commit
@@ -310,9 +248,9 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
       
       // Push
       await push({ fs: fsRef.current, dir: dirRef.current, branch: 'main' });
-      logMsg('✅ Push complete');
+      logMsg('Push complete');
     } catch (e: any) {
-      logMsg(`❌ Push failed: ${e?.message ?? e}`);
+      logMsg(`Push failed: ${e?.message ?? e}`);
     } finally {
       setBusy(false);
     }
@@ -323,7 +261,7 @@ function ClientScreen({ onBack }: { onBack: () => void }) {
     return (
       <View style={s.screen}>
         <View style={s.header}>
-          <TouchableOpacity onPress={onBack}>
+          <TouchableOpacity onPress={() => { deleteRepo('p2p-client-temp'); onBack(); }}>
             <Text style={s.back}>← Back</Text>
           </TouchableOpacity>
           <Text style={s.headerTitle}>Client</Text>

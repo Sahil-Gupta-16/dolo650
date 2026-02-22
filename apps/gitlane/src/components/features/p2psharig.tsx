@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import QRCode from 'react-native-qrcode-svg';
 import { Palette } from '../../../Theme';
-import { listRepos, getRepo } from '@repo/repo-fs';
+import { listRepos, getRepo, createRepo } from '@repo/repo-fs';
 import { clone } from '@repo/gitlib';
 import { startHosting, useScanSession, HostResult } from '@repo/p2p';
 import * as git from 'isomorphic-git';
@@ -33,8 +33,7 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
   const { Scanner, result } = useScanSession();
 
   const log = (msg: string) => {
-    console.log('[P2PSharing]', msg);
-    setLogs(prev => [...prev, msg]);
+        setLogs(prev => [...prev, msg]);
   };
 
   useEffect(() => {
@@ -44,8 +43,24 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
       setHostResult(null);
       setSelectedRepo(null);
       setScanError(null);
+    } else {
+      // Cleanup when modal is hidden
+      if (stopRef.current) {
+                stopRef.current();
+        stopRef.current = null;
+      }
     }
   }, [visible]);
+
+  // Ensure cleanup on component unmount
+  useEffect(() => {
+    return () => {
+      if (stopRef.current) {
+                stopRef.current();
+        stopRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (mode === 'selectRepo') {
@@ -110,23 +125,34 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
 
   const doClone = async (url: string) => {
     setBusy(true);
-    log(`Cloning from ${url}...`);
+        log(`Cloning from ${url}...`);
     
     try {
       const parts = url.split('/');
       const namePart = parts[parts.length - 1].replace('.git', '');
       const repoName = `${namePart}-p2p-${Date.now()}`;
       
-      const repo = getRepo(repoName);
+            
+      const repo = createRepo(repoName);
+            
+            
       await clone({ fs: repo.fs, dir: repo.dir, url });
       
+            
+      // Check what remotes exist after clone
+            const remotesAfterClone = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+            log(`Remotes after clone: ${remotesAfterClone.length > 0 ? remotesAfterClone.map((r: any) => `${r.remote}=${r.url}`).join(', ') : 'NONE'}`);
+      
+      // For now, KEEP the remote so push/pull works while server is running
+      // User should stop server explicitly when done
       log(`Cloned to ${repoName}`);
+      
       setTimeout(() => {
         onRepoCloned?.();
         onClose?.();
-      }, 1500);
+      }, 2000);
     } catch (e: any) {
-      log(`Clone failed: ${e?.message || e}`);
+            log(`Clone failed: ${e?.message || e}`);
       setScanError(e?.message || 'Clone failed');
       setMode('scanning');
     } finally {

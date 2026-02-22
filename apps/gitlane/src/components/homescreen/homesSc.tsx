@@ -6,8 +6,9 @@ import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanim
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
-import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log, getConfig } from '@repo/gitlib';
+import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log as gitLog } from '@repo/gitlib';
 import { getStoredToken, getStoredUser, GitHubUser } from '@repo/auth';
+import * as git from 'isomorphic-git';
 
 function timeAgo(date: Date) {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
@@ -75,7 +76,7 @@ export default function GitLaneHome() {
 
             // Commits
             try {
-              const history = await log({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
+              const history = await gitLog({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
               if (history && history.length > 0) {
                 lastCommit = timeAgo(new Date(history[0].commit.author.timestamp * 1000));
               }
@@ -97,7 +98,7 @@ export default function GitLaneHome() {
 
             // Origin Type
             try {
-              const remoteUrl = await getConfig({ fs: repoData.fs, dir: repoData.dir, path: 'remote.origin.url' });
+              const remoteUrl = await git.getConfig({ fs: repoData.fs, dir: repoData.dir, path: 'remote.origin.url' });
               if (remoteUrl) {
                 if (remoteUrl.includes('github.com')) {
                   originType = 'github';
@@ -193,18 +194,30 @@ export default function GitLaneHome() {
 
   const handlePushRepo = async (repoName: string, branchName: string) => {
     try {
-      Alert.alert('Pushing...', `Pushing branch '${branchName}' to remote.`);
       const repo = getRepo(repoName);
+      const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+      
+      if (remotes.length === 0) {
+        Alert.alert(
+          'No Remote Configured', 
+          'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot push to a remote server.'
+        );
+        return;
+      }
+      
       const token = await getStoredToken();
       if (!token) throw new Error("Not logged in to GitHub!");
-
+      
+      Alert.alert('Pushing...', `Pushing branch '${branchName}' to ${remotes[0].remote}`);
+      
       await push({
         fs: repo.fs,
         dir: repo.dir,
         branch: branchName,
         onAuth: () => ({ username: token, password: 'x-oauth-basic' })
       });
-      Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
+      
+        Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
     } catch (e: any) {
       console.error(e);
       Alert.alert('Push Failed', e.message);
@@ -213,9 +226,20 @@ export default function GitLaneHome() {
 
   const handlePullRepo = async (repoName: string, branchName: string) => {
     try {
-      Alert.alert('Pulling...', `Pulling branch '${branchName}' from remote.`);
       const repo = getRepo(repoName);
+      const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+      
+      if (remotes.length === 0) {
+        Alert.alert(
+          'No Remote Configured', 
+          'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot pull from a remote server.'
+        );
+        return;
+      }
+      
       const token = await getStoredToken();
+      
+      Alert.alert('Pulling...', `Pulling branch '${branchName}' from ${remotes[0].remote}`);
       
       const res = await pullWithConflictDetection({
         fs: repo.fs,
@@ -224,7 +248,6 @@ export default function GitLaneHome() {
         author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
         ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {})
       });
-
       if (res.status === 'conflict') {
         Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
       } else {

@@ -31,7 +31,6 @@ import NetInfo from '@react-native-community/netinfo';
 import { NetworkInfo } from 'react-native-network-info';
 
 const TAG = '[GitLane/host]';
-const PORT = 7878;
 const ANDROID_HOTSPOT_FALLBACK = '192.168.43.1';
 
 // ─── Public types ─────────────────────────────────────────────────────────────
@@ -710,7 +709,7 @@ async function handleReceivePack(
 
 // ─── TCP server ───────────────────────────────────────────────────────────────
 
-function startServer(opts: HostOptions, ip: string): Promise<() => void> {
+function startServer(opts: HostOptions, ip: string): Promise<{ stop: () => void, port: number }> {
   const { git, fs, dir, name } = opts;
 
   return new Promise((resolve, reject) => {
@@ -767,10 +766,8 @@ function startServer(opts: HostOptions, ip: string): Promise<() => void> {
         }
 
         console.log(`${TAG} sending response: ${res.length}b`);
-        socket.write(res, 'binary', () => {
-          console.log(`${TAG} response sent, closing socket`);
-          socket.destroy();
-        });
+        socket.end(res, 'binary');
+        console.log(`${TAG} response queued for sending, socket will close gracefully`);
       });
 
       socket.on('error', (e) => {
@@ -789,11 +786,16 @@ function startServer(opts: HostOptions, ip: string): Promise<() => void> {
       reject(e);
     });
 
-    server.listen({ port: PORT, host: '0.0.0.0' }, () => {
-      console.log(`${TAG} listening on ${ip}:${PORT}`);
-      resolve(() => {
-        console.log(`${TAG} stopping server`);
-        server.close();
+    server.listen({ port: 0, host: '0.0.0.0' }, () => {
+      const address = server.address() as any;
+      const actualPort = address?.port || 7878;
+      console.log(`${TAG} listening on ${ip}:${actualPort}`);
+      resolve({
+        port: actualPort,
+        stop: () => {
+          console.log(`${TAG} stopping server on port ${actualPort}`);
+          server.close();
+        }
       });
     });
   });
@@ -804,8 +806,8 @@ function startServer(opts: HostOptions, ip: string): Promise<() => void> {
 export async function startHosting(opts: HostOptions): Promise<HostResult> {
   console.log(`${TAG} startHosting: name="${opts.name}" dir="${opts.dir}"`);
   const { ip, hotspotNote } = await getLocalIP();
-  const stop = await startServer(opts, ip);
-  const url = `http://${ip}:${PORT}/${opts.name}.git`;
+  const { stop, port } = await startServer(opts, ip);
+  const url = `http://${ip}:${port}/${opts.name}.git`;
   console.log(`${TAG} URL: ${url}`);
   return { url, qrValue: url, stop, hotspotNote };
 }
