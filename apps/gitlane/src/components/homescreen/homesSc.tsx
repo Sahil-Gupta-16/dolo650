@@ -7,33 +7,35 @@ import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
 import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log } from '@repo/gitlib';
+import { getStoredToken } from '@repo/auth';
 
 function timeAgo(date: Date) {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-  
+
   if (seconds < 60) return "Just now";
-  
+
   let interval = seconds / 31536000;
   if (interval > 1) return Math.floor(interval) + " year" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
-  
+
   interval = seconds / 2592000;
   if (interval > 1) return Math.floor(interval) + " month" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
-  
+
   interval = seconds / 86400;
   if (interval > 1) return Math.floor(interval) + " day" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
-  
+
   interval = seconds / 3600;
   if (interval > 1) return Math.floor(interval) + " hour" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
-  
+
   interval = seconds / 60;
   if (interval > 1) return Math.floor(interval) + " minute" + (Math.floor(interval) === 1 ? "" : "s") + " ago";
-  
+
   return Math.floor(seconds) + " seconds ago";
 }
 
 import NewRepo from '../features/NewRepo';
 import P2PSharing from '../features/p2psharig';
 import ImportRepo from '../features/clonerepo';
+import ProfileModal from '../features/ProfileModal';
 import FolderScreen from '../folderstruct/folderscreen';
 
 export default function GitLaneHome() {
@@ -43,6 +45,7 @@ export default function GitLaneHome() {
   const [repos, setRepos] = useState<any[]>([]);
   const [activeModal, setActiveModal] = useState<'p2p' | 'clone' | 'new' | null>(null);
   const [selectedRepo, setSelectedRepo] = useState<any>(null);
+  const [showProfile, setShowProfile] = useState(false);
 
   const loadRepos = useCallback(async (isRefresh = false) => {
     if (isRefresh) setIsRefreshing(true);
@@ -53,14 +56,14 @@ export default function GitLaneHome() {
           let branch = "main";
           let lastCommit = "No commits yet";
           let isClean = true;
-          
+
           try {
             const repoData = getRepo(name);
-            
+
             // Branch
             const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
             if (current) branch = current;
-            
+
             // Commits
             try {
               const history = await log({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
@@ -70,7 +73,7 @@ export default function GitLaneHome() {
             } catch (e) {
               // Ignore git log errors for new/empty repos
             }
-            
+
             // Status (Clean/Modified)
             try {
               const matrix = await statusMatrix({ fs: repoData.fs, dir: repoData.dir });
@@ -80,11 +83,11 @@ export default function GitLaneHome() {
               });
             } catch (e) {
               // statusMatrix might throw if no commits
-              isClean = true; 
+              isClean = true;
             }
-            
+
           } catch (repoErr) {
-             console.error(`Error loading state for ${name}`, repoErr);
+            console.error(`Error loading state for ${name}`, repoErr);
           }
 
           return {
@@ -126,7 +129,13 @@ export default function GitLaneHome() {
       const parts = url.split('/');
       let name = parts[parts.length - 1].replace('.git', '');
       const repo = createRepo(name);
-      await clone({ fs: repo.fs, dir: repo.dir, url });
+      const token = await getStoredToken();
+      await clone({
+        fs: repo.fs,
+        dir: repo.dir,
+        url,
+        ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {}),
+      });
       loadRepos();
     } catch (e) {
       console.error(e);
@@ -177,11 +186,11 @@ export default function GitLaneHome() {
         author: { name: 'gitlane', email: 'test@gitlane.dev' },
         onAuth: () => ({ username: 'vinayakyadav2709', password: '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' })
       });
-      
+
       if (res.status === 'conflict') {
-         Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
+        Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
       } else {
-         Alert.alert('Success', `Successfully pulled branch '${branchName}'!`);
+        Alert.alert('Success', `Successfully pulled branch '${branchName}'!`);
       }
       loadRepos();
     } catch (e: any) {
@@ -210,8 +219,8 @@ export default function GitLaneHome() {
 
   if (selectedRepo) {
     return (
-      <FolderScreen 
-        repo={selectedRepo} 
+      <FolderScreen
+        repo={selectedRepo}
         onBack={() => setSelectedRepo(null)}
         onCommit={(msg: string) => handleCommitRepo(selectedRepo.name, msg)}
         onPush={(branchName: string) => handlePushRepo(selectedRepo.name, branchName)}
@@ -223,18 +232,18 @@ export default function GitLaneHome() {
 
   return (
     <View style={[styles.container, { backgroundColor: Palette.background }]}>
-      <ScrollView 
+      <ScrollView
         contentContainerStyle={[
-          styles.scrollContent, 
+          styles.scrollContent,
           { paddingTop: 12, paddingBottom: insets.bottom + 100, paddingHorizontal: 20 }
-        ]} 
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl 
-            refreshing={isRefreshing} 
-            onRefresh={() => loadRepos(true)} 
-            tintColor={Palette.textSecondary} 
-            colors={[Palette.primary]} 
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => loadRepos(true)}
+            tintColor={Palette.textSecondary}
+            colors={[Palette.primary]}
           />
         }
       >
@@ -242,7 +251,11 @@ export default function GitLaneHome() {
         <Animated.View entering={FadeInDown.duration(600)} style={styles.header}>
           <Text style={styles.title}>GitLane</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TouchableOpacity style={styles.headerIconBtn}>
+            <TouchableOpacity
+              style={styles.headerIconBtn}
+              onPress={() => setShowProfile(true)}
+              activeOpacity={0.7}
+            >
               <MaterialCommunityIcons name="account-circle-outline" size={26} color={Palette.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -264,20 +277,20 @@ export default function GitLaneHome() {
 
         {/* 3. Repo List [cite: 148] */}
         <Text style={styles.sectionLabel}>RECENT REPOSITORIES</Text>
-        
+
         {repos.map((repo, index) => (
-          <Animated.View 
-            key={repo.id} 
+          <Animated.View
+            key={repo.id}
             entering={FadeInDown.delay(100 * index).duration(600)}
           >
             <TouchableOpacity style={styles.repoCard} activeOpacity={0.7} onPress={() => setSelectedRepo(repo)}>
               <Text style={styles.repoName}>{repo.name}</Text>
-              
+
               <View style={styles.metaRow}>
                 <View style={[styles.branchBadge, { backgroundColor: repo.color + '22' }]}>
                   <Text style={[styles.branchText, { color: repo.color }]}>{repo.branch}</Text>
                 </View>
-                
+
                 <View style={styles.statusIndicator}>
                   <View style={[styles.dot, { backgroundColor: repo.status === 'clean' ? Palette.added : Palette.modified }]} />
                   <Text style={styles.pathText}>{repo.path || 'root'}</Text>
@@ -320,7 +333,7 @@ export default function GitLaneHome() {
               </TouchableOpacity>
             </Animated.View>
 
-           
+
           </View>
         )}
         <TouchableOpacity style={styles.fab} onPress={toggleFab} activeOpacity={0.8}>
@@ -332,6 +345,11 @@ export default function GitLaneHome() {
       <P2PSharing visible={activeModal === 'p2p'} onClose={() => setActiveModal(null)} />
       <ImportRepo visible={activeModal === 'clone'} onClose={() => setActiveModal(null)} onClone={handleCloneRepo} />
       <NewRepo visible={activeModal === 'new'} onClose={() => setActiveModal(null)} onCreate={handleCreateRepo} />
+      <ProfileModal
+        visible={showProfile}
+        onClose={() => setShowProfile(false)}
+        onCloneRepo={handleCloneRepo}
+      />
     </View>
   );
 }
@@ -346,7 +364,7 @@ const styles = StyleSheet.create({
   },
   title: { color: Palette.textPrimary, fontSize: 28, fontWeight: '800' },
   headerIconBtn: { padding: 8, marginLeft: 4 },
-  scrollContent: { },
+  scrollContent: {},
   p2pBanner: {
     backgroundColor: Palette.primary,
     padding: 16,

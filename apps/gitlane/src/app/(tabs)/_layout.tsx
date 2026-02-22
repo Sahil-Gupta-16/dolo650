@@ -57,6 +57,12 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="github-profile"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
         name="git-test"
         options={{
           title: 'Git Test',
