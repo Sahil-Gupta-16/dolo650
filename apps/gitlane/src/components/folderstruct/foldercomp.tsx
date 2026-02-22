@@ -31,7 +31,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  
+
   // Editor state
   const [showMenu, setShowMenu] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -43,15 +43,15 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
       try {
         const fullPath = currentPath ? `${repo.dir}/${currentPath}` : repo.dir;
         const names = await repo.fs.readdir(fullPath);
-        
+
         const loadedItems: FileItem[] = [];
         for (const name of names) {
-          if (name === '.git') continue; 
+          if (name === '.git') continue;
           const itemPath = currentPath ? `${currentPath}/${name}` : name;
           try {
             const stat = await repo.fs.stat(`${repo.dir}/${itemPath}`);
             const isDir = stat.type === 'dir' || stat.isDirectory();
-            
+
             // Fast subtitle without git lookup for instant loading
             let subtitle = isDir ? 'Folder' : 'File';
 
@@ -68,7 +68,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             // Ignore stat errors for broken links
           }
         }
-        
+
         // Sort: folders first, then by name
         loadedItems.sort((a, b) => {
           if (a.isDir && !b.isDir) return -1;
@@ -87,11 +87,11 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
         }
       }
     };
-    
+
     if (!selectedFile && !isEditorOpen) {
       fetchDir();
     }
-    
+
     return () => { isMounted = false; };
   }, [repo, currentPath, selectedFile, isEditorOpen]);
 
@@ -124,7 +124,7 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             {repo.name} {currentPath ? `/ ${currentPath}` : '/'}
           </Text>
         </TouchableOpacity>
-        
+
         <View style={{ position: 'relative' }}>
           <TouchableOpacity onPress={() => setShowMenu(!showMenu)}>
             <MaterialCommunityIcons name="dots-vertical" size={24} color={Palette.textSecondary} />
@@ -144,9 +144,9 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
           )}
         </View>
       </View>
-      
+
       <Text style={styles.statusOverview}>{items.length} items</Text>
-      
+
       <View style={styles.fileList}>
         {loading ? (
           <ActivityIndicator color={Palette.primary} style={{ margin: 32 }} />
@@ -158,8 +158,8 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
           </View>
         ) : (
           items.map((item, index) => (
-            <TouchableOpacity 
-              key={item.id} 
+            <TouchableOpacity
+              key={item.id}
               style={[styles.folderItemRow, index !== items.length - 1 && styles.borderBottom]}
               onPress={() => {
                 if (item.isDir) {
@@ -191,7 +191,7 @@ const styles = StyleSheet.create({
 
   breadcrumbRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, marginBottom: 12, zIndex: 10, paddingHorizontal: 4 },
   breadcrumbText: { color: Palette.textPrimary, fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
-  folderItemRow: { flexDirection: 'row', padding: 20, alignItems: 'center' },
+  folderItemRow: { flexDirection: 'row', padding: 12, alignItems: 'center' },
   folderItemIcon: { marginRight: 18 },
   folderItemInfo: { flex: 1, paddingRight: 12 },
   folderItemName: { color: Palette.textPrimary, fontSize: 16, fontWeight: '700', marginBottom: 6 },

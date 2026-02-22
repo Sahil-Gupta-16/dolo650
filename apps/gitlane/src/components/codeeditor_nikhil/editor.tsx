@@ -6,16 +6,24 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 import { add } from '@repo/gitlib';
 
-export default function CodeEditor({ 
-  repo, 
-  filePath: initialFilePath, 
+export default function CodeEditor({
+  repo,
+  filePath: initialFilePath,
+  currentPath,
   onBack,
-  mode = 'edit' 
-}: { 
-  repo: any, 
-  filePath: string, 
+  mode = 'edit',
+  initialContentOverride,
+  onChangeContentOverride,
+  hideSaveBtn = false
+}: {
+  repo: any,
+  filePath: string,
+  currentPath?: string,
   onBack: () => void,
-  mode?: 'view' | 'edit' | 'diff'
+  mode?: 'view' | 'edit' | 'diff',
+  initialContentOverride?: string,
+  onChangeContentOverride?: (val: string) => void,
+  hideSaveBtn?: boolean
 }) {
   const [filePath, setFilePath] = useState(initialFilePath);
   const [content, setContent] = useState<string>('');
@@ -23,7 +31,7 @@ export default function CodeEditor({
   const [saving, setSaving] = useState(false);
   const webViewRef = useRef<WebView>(null);
   const initialContentRef = useRef<string>('');
-  
+
   // Renaming state
   const [isRenaming, setIsRenaming] = useState(false);
   const [editFileName, setEditFileName] = useState('');
@@ -34,6 +42,13 @@ export default function CodeEditor({
   }, [repo, filePath]);
 
   const loadContent = async () => {
+    if (initialContentOverride !== undefined) {
+      initialContentRef.current = initialContentOverride;
+      setContent(initialContentOverride);
+      setLoading(false);
+      return;
+    }
+
     try {
       // Read file from local device storage [cite: 153]
       const text = await repo.fs.readFile(`${repo.dir}/${filePath}`, 'utf8');
@@ -53,7 +68,7 @@ export default function CodeEditor({
     try {
       // 1. Write to local file system
       await repo.fs.writeFile(`${repo.dir}/${filePath}`, content, 'utf8');
-      
+
       Alert.alert("Success", "File saved successfully.");
     } catch (e: any) {
       Alert.alert('Save Failed', e.message);
@@ -89,8 +104,8 @@ export default function CodeEditor({
   };
 
   const getLanguage = (fname: string) => {
-    const ext = fname.split('.').pop()?.toLowerCase();
-    const map: any = { js: 'javascript', ts: 'javascript', json: 'application/json', md: 'markdown', html: 'htmlmixed', css: 'css' };
+    const ext = fname.split('.').pop()?.toLowerCase() || '';
+    const map: Record<string, string> = { js: 'javascript', ts: 'javascript', json: 'application/json', md: 'markdown', html: 'htmlmixed', css: 'css' };
     return map[ext] || 'javascript';
   };
 
@@ -146,67 +161,73 @@ export default function CodeEditor({
   }, [loading, filePath, mode]);
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1 }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Animated.View entering={FadeInDown.duration(400)} style={styles.container}>
         {/* 1. Header Logic (Rename, Back, Save) */}
-      <View style={styles.headerRow}>
-        <View style={styles.leftNav}>
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <MaterialCommunityIcons name="arrow-left" size={20} color={Palette.textPrimary} />
-          </TouchableOpacity>
-          <MaterialCommunityIcons name="file-code-outline" size={20} color={Palette.primary} style={{ marginRight: 8 }} />
-          
-          {isRenaming ? (
-            <TextInput
-              ref={renameInputRef}
-              style={styles.renameInput}
-              value={editFileName}
-              onChangeText={setEditFileName}
-              onBlur={submitRename}
-              onSubmitEditing={submitRename}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          ) : (
-            <TouchableOpacity onPress={startRename} style={styles.fileLabel} disabled={mode !== 'edit'}>
-              <Text style={styles.fileName}>{filePath ? filePath.split('/').pop() : 'Untitled'}</Text>
-              {mode === 'edit' && <MaterialCommunityIcons name="pencil-outline" size={14} color={Palette.textSecondary} style={{ marginLeft: 6 }} />}
+        <View style={styles.headerRow}>
+          <View style={styles.leftNav}>
+            <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+              <MaterialCommunityIcons name="arrow-left" size={20} color={Palette.textPrimary} />
+            </TouchableOpacity>
+            <MaterialCommunityIcons name="file-code-outline" size={20} color={Palette.primary} style={{ marginRight: 8 }} />
+
+            {isRenaming ? (
+              <TextInput
+                ref={renameInputRef}
+                style={styles.renameInput}
+                value={editFileName}
+                onChangeText={setEditFileName}
+                onBlur={submitRename}
+                onSubmitEditing={submitRename}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            ) : (
+              <TouchableOpacity onPress={startRename} style={styles.fileLabel} disabled={mode !== 'edit'}>
+                <Text style={styles.fileName}>{filePath ? filePath.split('/').pop() : 'Untitled'}</Text>
+                {mode === 'edit' && <MaterialCommunityIcons name="pencil-outline" size={14} color={Palette.textSecondary} style={{ marginLeft: 6 }} />}
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {mode === 'edit' && !hideSaveBtn && (
+            <TouchableOpacity onPress={handleSave} style={styles.saveBtn} disabled={saving}>
+              {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Save</Text>}
             </TouchableOpacity>
           )}
         </View>
 
-        {mode === 'edit' && (
-          <TouchableOpacity onPress={handleSave} style={styles.saveBtn} disabled={saving}>
-            {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Save</Text>}
-          </TouchableOpacity>
-        )}
-      </View>
-      
-      {/* 2. Editable CodeMirror Area */}
-      <View style={styles.editorWrapper}>
-        {loading ? (
-          <ActivityIndicator color={Palette.primary} style={{ marginTop: 40 }} />
-        ) : (
-          <WebView
-            ref={webViewRef}
-            originWhitelist={['*']}
-            source={webviewSource}
-            onMessage={(event) => setContent(event.nativeEvent.data)}
-            style={{ backgroundColor: Palette.background }}
-            scrollEnabled={false}
-            hideKeyboardAccessoryView={true}
-            javaScriptEnabled={true}
-          />
-        )}
-      </View>
+        {/* 2. Editable CodeMirror Area */}
+        <View style={styles.editorWrapper}>
+          {loading ? (
+            <ActivityIndicator color={Palette.primary} style={{ marginTop: 40 }} />
+          ) : (
+            <WebView
+              ref={webViewRef}
+              originWhitelist={['*']}
+              source={webviewSource}
+              onMessage={(event) => {
+                const newContent = event.nativeEvent.data;
+                setContent(newContent);
+                if (onChangeContentOverride) {
+                  onChangeContentOverride(newContent);
+                }
+              }}
+              style={{ backgroundColor: Palette.background }}
+              scrollEnabled={false}
+              hideKeyboardAccessoryView={true}
+              javaScriptEnabled={true}
+            />
+          )}
+        </View>
 
-      {/* 3. IDE Footer */}
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>{getLanguage(filePath).toUpperCase()}  •  {mode.toUpperCase()} MODE</Text>
-      </View>
+        {/* 3. IDE Footer */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>{getLanguage(filePath).toUpperCase()}  •  {mode.toUpperCase()} MODE</Text>
+        </View>
       </Animated.View>
     </KeyboardAvoidingView>
   );
@@ -214,15 +235,15 @@ export default function CodeEditor({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Palette.background },
-  headerRow: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'space-between', 
-    paddingHorizontal: 16, 
-    paddingVertical: 12, 
-    borderBottomWidth: 1, 
-    borderBottomColor: Palette.border, 
-    backgroundColor: Palette.surface 
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.border,
+    backgroundColor: Palette.surface
   },
   leftNav: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   backBtn: { marginRight: 12 },
@@ -232,14 +253,14 @@ const styles = StyleSheet.create({
   saveBtn: { backgroundColor: Palette.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
   saveBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   editorWrapper: { flex: 1, overflow: 'hidden' },
-  footer: { 
-    flexDirection: 'row', 
-    justifyContent: 'flex-end', 
-    paddingHorizontal: 16, 
-    paddingVertical: 6, 
-    backgroundColor: Palette.surface, 
-    borderTopWidth: 1, 
-    borderTopColor: Palette.border 
+  footer: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    backgroundColor: Palette.surface,
+    borderTopWidth: 1,
+    borderTopColor: Palette.border
   },
   footerText: { color: Palette.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
 });

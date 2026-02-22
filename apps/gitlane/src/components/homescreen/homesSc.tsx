@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl, Pressable } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
@@ -71,8 +72,12 @@ export default function GitLaneHome() {
             const repoData = getRepo(name);
 
             // Branch
-            const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
-            if (current) branch = current;
+            try {
+              const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
+              if (current) branch = current;
+            } catch (e) {
+              // Ignore if HEAD not found or empty repo
+            }
 
             // Commits
             try {
@@ -196,28 +201,28 @@ export default function GitLaneHome() {
     try {
       const repo = getRepo(repoName);
       const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-      
+
       if (remotes.length === 0) {
         Alert.alert(
-          'No Remote Configured', 
+          'No Remote Configured',
           'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot push to a remote server.'
         );
         return;
       }
-      
+
       const token = await getStoredToken();
       if (!token) throw new Error("Not logged in to GitHub!");
-      
+
       Alert.alert('Pushing...', `Pushing branch '${branchName}' to ${remotes[0].remote}`);
-      
+
       await push({
         fs: repo.fs,
         dir: repo.dir,
         branch: branchName,
         onAuth: () => ({ username: token, password: 'x-oauth-basic' })
       });
-      
-        Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
+
+      Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
     } catch (e: any) {
       console.error(e);
       Alert.alert('Push Failed', e.message);
@@ -228,19 +233,19 @@ export default function GitLaneHome() {
     try {
       const repo = getRepo(repoName);
       const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-      
+
       if (remotes.length === 0) {
         Alert.alert(
-          'No Remote Configured', 
+          'No Remote Configured',
           'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot pull from a remote server.'
         );
         return;
       }
-      
+
       const token = await getStoredToken();
-      
+
       Alert.alert('Pulling...', `Pulling branch '${branchName}' from ${remotes[0].remote}`);
-      
+
       const res = await pullWithConflictDetection({
         fs: repo.fs,
         dir: repo.dir,
@@ -313,9 +318,9 @@ export default function GitLaneHome() {
           <View>
             <Text style={styles.title}>GitLane</Text>
             {user ? (
-               <Animated.Text entering={FadeInDown.delay(200)} style={styles.greeting}>
-                 Welcome back, <Text style={styles.greetingName}>{user.name || user.login}</Text> 
-               </Animated.Text>
+              <Animated.Text entering={FadeInDown.delay(200)} style={styles.greeting}>
+                Welcome back, <Text style={styles.greetingName}>{user.name || user.login}</Text>
+              </Animated.Text>
             ) : null}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -357,11 +362,11 @@ export default function GitLaneHome() {
           >
             <TouchableOpacity style={styles.repoCard} activeOpacity={0.7} onPress={() => setSelectedRepo(repo)}>
               <View style={styles.repoHeaderRow}>
-                 <Text style={styles.repoName}>{repo.name}</Text>
-                 <View style={[styles.originBadge, { borderColor: repo.originColor + '44' }]}>
-                   <MaterialCommunityIcons name={repo.originIcon} size={14} color={repo.originColor} style={{ marginRight: 4 }} />
-                   <Text style={[styles.originText, { color: repo.originColor }]}>{repo.originName}</Text>
-                 </View>
+                <Text style={styles.repoName}>{repo.name}</Text>
+                <View style={[styles.originBadge, { borderColor: repo.originColor + '44' }]}>
+                  <MaterialCommunityIcons name={repo.originIcon} size={14} color={repo.originColor} style={{ marginRight: 4 }} />
+                  <Text style={[styles.originText, { color: repo.originColor }]}>{repo.originName}</Text>
+                </View>
               </View>
 
               <View style={styles.metaRow}>
@@ -374,15 +379,28 @@ export default function GitLaneHome() {
                   <Text style={styles.pathText}>{repo.status === 'clean' ? 'Ready' : 'Changes'}</Text>
                 </View>
               </View>
-              
+
               <View style={styles.cardFooter}>
-                 <MaterialCommunityIcons name="source-commit" size={14} color={Palette.textSecondary} style={{ marginRight: 6 }} />
-                 <Text style={styles.commitText}>{repo.lastCommit}</Text>
+                <MaterialCommunityIcons name="source-commit" size={14} color={Palette.textSecondary} style={{ marginRight: 6 }} />
+                <Text style={styles.commitText}>{repo.lastCommit}</Text>
               </View>
             </TouchableOpacity>
           </Animated.View>
         ))}
       </ScrollView>
+
+      {/* Background Blur Overlay when FAB is open */}
+      {isFabOpen && (
+        <Animated.View
+          entering={FadeIn.duration(300)}
+          exiting={FadeOut.duration(200)}
+          style={StyleSheet.absoluteFill}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsFabOpen(false)}>
+            <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
+          </Pressable>
+        </Animated.View>
+      )}
 
       {/* 4. FAB Menu [Matches Image UX] */}
       <View style={[styles.fabWrapper, { bottom: insets.bottom + 20 }]}>
@@ -460,7 +478,7 @@ const styles = StyleSheet.create({
   p2pIconBg: { backgroundColor: 'rgba(255,255,255,0.2)', padding: 10, borderRadius: 14 },
   p2pTitle: { color: Palette.textOnAction, fontWeight: '700', fontSize: 16 },
   p2pSub: { color: Palette.textOnAction, fontSize: 12, opacity: 0.8 },
-  sectionLabel: { color: Palette.textSecondary, marginBottom: 16,padding:10, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
+  sectionLabel: { color: Palette.textSecondary, marginBottom: 16, padding: 10, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
   repoCard: {
     backgroundColor: Palette.surface,
     padding: 20,
