@@ -30,16 +30,16 @@ function timeAgo(date: Date) {
 
 // Using real data fetched in tab components
 
-export default function FolderScreen({ 
+export default function FolderScreen({
 
-  repo, 
+  repo,
   onBack,
   onCommit,
   onPush,
   onPull,
   onDelete
-}: { 
-  repo: any, 
+}: {
+  repo: any,
   onBack: () => void,
   onCommit?: (msg: string) => void,
   onPush?: (branch: string) => void,
@@ -114,38 +114,38 @@ export default function FolderScreen({
     if (!name.trim()) return;
     try {
       setIsLoadingBranch(true);
-      
+
       if (isEmpty) {
         // --- Orphan Branch Trick ---
         // 1. Point HEAD to new branch
         await repoData.fs.writeFile(`${repoData.dir}/.git/HEAD`, `ref: refs/heads/${name}\n`);
-        
+
         // 2. Erase the index
-        try { await repoData.fs.unlink(`${repoData.dir}/.git/index`); } catch(e){}
-        
+        try { await repoData.fs.unlink(`${repoData.dir}/.git/index`); } catch (e) { }
+
         // 3. Clear the working directory entirely 
         const rootItems = await repoData.fs.readdir(repoData.dir);
-        for(const item of rootItems) {
-           if (item === '.git') continue;
-           const stat = await repoData.fs.stat(`${repoData.dir}/${item}`);
-           if (stat.type === 'dir' || stat.isDirectory()) {
-             // We can't do recursive rmdir easily with raw FS adapter, so we'll just try to unlink it if it's empty, or use a naive clear
-             try { await repoData.fs.unlink(`${repoData.dir}/${item}`); } catch(e){} 
-           } else {
-             try { await repoData.fs.unlink(`${repoData.dir}/${item}`); } catch(e){}
-           }
+        for (const item of rootItems) {
+          if (item === '.git') continue;
+          const stat = await repoData.fs.stat(`${repoData.dir}/${item}`);
+          if (stat.type === 'dir' || stat.isDirectory()) {
+            // We can't do recursive rmdir easily with raw FS adapter, so we'll just try to unlink it if it's empty, or use a naive clear
+            try { await repoData.fs.unlink(`${repoData.dir}/${item}`); } catch (e) { }
+          } else {
+            try { await repoData.fs.unlink(`${repoData.dir}/${item}`); } catch (e) { }
+          }
         }
-        
+
         // 4. Create an empty README
         await repoData.fs.writeFile(`${repoData.dir}/README.md`, `# ${name}\n\nThis is a brand new, empty branch.`);
-        
+
         // 5. Stage & Commit it
         await add({ fs: repoData.fs, dir: repoData.dir, filepath: 'README.md' });
-        await commit({ 
-           fs: repoData.fs, 
-           dir: repoData.dir, 
-           message: `Initial commit on ${name}`, 
-           author: { name: 'gitlane', email: 'test@gitlane.dev' }
+        await commit({
+          fs: repoData.fs,
+          dir: repoData.dir,
+          message: `Initial commit on ${name}`,
+          author: { name: 'gitlane', email: 'test@gitlane.dev' }
         });
 
       } else {
@@ -174,7 +174,7 @@ export default function FolderScreen({
           <MaterialCommunityIcons name="arrow-left" size={24} color={Palette.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">{repo.name}</Text>
-        
+
         {/* Actions Menu */}
         <View style={styles.headerActions}>
           {onPull && (
@@ -196,41 +196,37 @@ export default function FolderScreen({
       </View>
 
       <View style={styles.repoDetailsHeader}>
-        {/* Branch Switcher */}
-        <View style={styles.branchRow}>
+        <View style={styles.branchCommitRow}>
+          {/* Branch Switcher */}
           <TouchableOpacity style={styles.branchBadge} onPress={() => setBranchModalVisible(true)}>
             <MaterialCommunityIcons name="source-branch" size={18} color={Palette.textSecondary} />
-            <Text style={styles.branchText}>{currentBranch}</Text>
-            <MaterialCommunityIcons name="chevron-down" size={18} color={Palette.textSecondary} style={{marginLeft: 6}} />
+            <Text style={styles.branchText} numberOfLines={1}>{currentBranch}</Text>
+            <MaterialCommunityIcons name="chevron-down" size={18} color={Palette.textSecondary} style={{ marginLeft: 6 }} />
           </TouchableOpacity>
-        </View>
 
-        {/* Latest Commit Info */}
-        <View style={styles.commitInfoBox}>
-          {latestCommit ? (
-            <>
-              <View style={styles.commitMsgRow}>
-                <MaterialCommunityIcons name="source-commit" size={20} color={Palette.textSecondary} style={{ marginRight: 8, marginTop: 2 }} />
-                <Text style={styles.commitMsg} numberOfLines={2} ellipsizeMode="tail">{latestCommit.msg}</Text>
-              </View>
-              <View style={styles.commitMetaBox}>
-                <Text style={styles.commitAuthor} numberOfLines={1} ellipsizeMode="tail">{latestCommit.author}</Text>
+          {/* Latest Commit Info */}
+          <View style={styles.commitInfoBox}>
+            {latestCommit ? (
+              <View style={styles.commitInlineRow}>
+                <MaterialCommunityIcons name="source-commit" size={16} color={Palette.textSecondary} style={{ marginRight: 4 }} />
+                <Text style={styles.commitMsg} numberOfLines={1} ellipsizeMode="tail">{latestCommit.msg}</Text>
+                <Text style={styles.commitDot}>•</Text>
                 <Text style={styles.commitTime}>{latestCommit.timeAgo}</Text>
                 <View style={styles.hashBadge}>
                   <Text style={styles.commitHash}>{latestCommit.hash}</Text>
                 </View>
               </View>
-            </>
-          ) : (
-            <Text style={styles.commitSubtitle}>No commits yet</Text>
-          )}
+            ) : (
+              <Text style={styles.commitSubtitle}>No commits yet</Text>
+            )}
+          </View>
         </View>
       </View>
 
       {/* Tabs */}
       <View style={styles.tabContainerWrapper}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabContainer}>
-          {['Folder Structure','Changes', 'Commit History', 'Git Log', 'Merge'].map((tab) => (
+          {['Folder Structure', 'Changes', 'Commit History', 'Git Log', 'Merge'].map((tab) => (
             <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={[styles.tab, activeTab === tab && styles.activeTab]}>
               <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
             </TouchableOpacity>
@@ -292,8 +288,8 @@ export default function FolderScreen({
 
               {branchSearchQuery.trim() !== '' && !exactMatch && (
                 <>
-                  <TouchableOpacity 
-                    style={[styles.branchItem, { borderTopWidth: 1, borderTopColor: Palette.border, marginTop: 4, paddingTop: 12 }]} 
+                  <TouchableOpacity
+                    style={[styles.branchItem, { borderTopWidth: 1, borderTopColor: Palette.border, marginTop: 4, paddingTop: 12 }]}
                     onPress={() => handleCreateBranch(branchSearchQuery)}
                   >
                     <MaterialCommunityIcons name="plus-circle-outline" size={20} color={Palette.added} style={{ width: 24 }} />
@@ -307,8 +303,8 @@ export default function FolderScreen({
                     </View>
                   </TouchableOpacity>
 
-                  <TouchableOpacity 
-                    style={[styles.branchItem, { marginTop: 4 }]} 
+                  <TouchableOpacity
+                    style={[styles.branchItem, { marginTop: 4 }]}
                     onPress={() => handleCreateBranch(branchSearchQuery, true)}
                   >
                     <MaterialCommunityIcons name="folder-plus-outline" size={20} color={Palette.modified} style={{ width: 24 }} />
@@ -339,30 +335,29 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: 12 },
   actionBtn: { padding: 8, backgroundColor: Palette.surface, borderRadius: 12, borderWidth: 1, borderColor: Palette.border },
 
-  repoDetailsHeader: { paddingHorizontal: 20, marginBottom: 24 },
-  branchRow: { flexDirection: 'row', marginBottom: 16 },
-  branchBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.surface, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: Palette.border },
-  branchText: { color: Palette.textPrimary, fontSize: 14, marginLeft: 8, fontWeight: '700', fontFamily: Typography.mono },
-  
-  commitInfoBox: { backgroundColor: Palette.surface, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: Palette.border },
-  commitMsgRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
-  commitSubtitle: { color: Palette.textSecondary, fontSize: 14, fontFamily: Typography.mono, textAlign: 'center', padding: 12 },
-  commitMsg: { color: Palette.textPrimary, fontSize: 15, fontWeight: '600', flex: 1, lineHeight: 22 },
-  commitMetaBox: { flexDirection: 'row', alignItems: 'center' },
-  commitAuthor: { color: Palette.textSecondary, fontSize: 13, marginRight: 12, flexShrink: 1 },
-  commitTime: { color: Palette.textSecondary, fontSize: 13, marginRight: 'auto' },
-  hashBadge: { backgroundColor: Palette.background, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: Palette.border },
-  commitHash: { color: Palette.textSecondary, fontSize: 12, fontFamily: Typography.mono, fontWeight: '700' },
-  
+  repoDetailsHeader: { paddingHorizontal: 20, marginBottom: 20 },
+  branchCommitRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  branchBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Palette.surface, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: Palette.border, maxWidth: '40%' },
+  branchText: { color: Palette.textPrimary, fontSize: 13, marginLeft: 6, fontWeight: '700', fontFamily: Typography.mono },
+
+  commitInfoBox: { flex: 1, backgroundColor: Palette.surface, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: Palette.border, height: 40, justifyContent: 'center' },
+  commitInlineRow: { flexDirection: 'row', alignItems: 'center' },
+  commitSubtitle: { color: Palette.textSecondary, fontSize: 12, fontFamily: Typography.mono, textAlign: 'center' },
+  commitMsg: { color: Palette.textPrimary, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  commitDot: { color: Palette.textSecondary, marginHorizontal: 6, fontSize: 12 },
+  commitTime: { color: Palette.textSecondary, fontSize: 11, marginRight: 8 },
+  hashBadge: { backgroundColor: Palette.background, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: Palette.border },
+  commitHash: { color: Palette.textSecondary, fontSize: 10, fontFamily: Typography.mono, fontWeight: '700' },
+
   tabContainerWrapper: { borderBottomWidth: 1, borderBottomColor: Palette.border, marginBottom: 24 },
   tabContainer: { flexDirection: 'row', paddingHorizontal: 20 },
   tab: { paddingVertical: 14, marginRight: 24, borderBottomWidth: 2, borderBottomColor: 'transparent' },
   activeTab: { borderBottomColor: Palette.added },
   tabText: { color: Palette.textSecondary, fontSize: 15, fontWeight: '600' },
   activeTabText: { color: Palette.textPrimary },
-  
+
   scrollContent: { paddingHorizontal: 20, paddingBottom: 100 },
-  
+
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: Palette.surface, borderRadius: 24, padding: 24, borderWidth: 1, borderColor: Palette.border, maxHeight: '80%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },

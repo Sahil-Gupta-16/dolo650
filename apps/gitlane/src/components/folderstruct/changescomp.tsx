@@ -15,7 +15,7 @@ const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onS
     const scale = dragX.interpolate({ inputRange: [0, 100], outputRange: [0, 1], extrapolate: 'clamp' });
     return (
       <View style={[styles.leftAction, isLast ? { borderBottomLeftRadius: 16 } : null]}>
-         <RNAnimated.Text style={[styles.actionText, { transform: [{ scale }] }]}>Stage</RNAnimated.Text>
+        <RNAnimated.Text style={[styles.actionText, { transform: [{ scale }] }]}>Stage</RNAnimated.Text>
       </View>
     );
   };
@@ -48,7 +48,7 @@ const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onS
     >
       <View style={[styles.fileRow, !isLast && styles.borderBottom]}>
         <View style={[styles.statusLine, { backgroundColor: file.color }]} />
-        
+
         <View style={styles.fileInfo}>
           <View style={styles.fileNameRow}>
             <Text style={styles.fileName}>{file.name}</Text>
@@ -74,7 +74,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
   const [isCommitModalVisible, setIsCommitModalVisible] = React.useState(false);
   const [files, setFiles] = useState<ChangeFile[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   // Track files that were explicitly unstaged in this session
   const [explicitlyUnstaged, setExplicitlyUnstaged] = useState<Set<string>>(new Set());
 
@@ -153,45 +153,40 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
     <Animated.View entering={FadeInDown.duration(400)} style={{ flex: 1, paddingBottom: 100 }}>
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
         <Text style={styles.statusOverview}>Swipe Right to Stage, Left to Unstage</Text>
-      
-      <View style={styles.fileList}>
-        {loading ? (
-          <ActivityIndicator color={Palette.primary} style={{ margin: 24 }} />
-        ) : files.length === 0 ? (
-          <Text style={{ padding: 24, textAlign: 'center', color: Palette.textSecondary }}>No changes</Text>
-        ) : (
-          files.map((file, index) => (
-            <ChangeRow 
-              key={file.id} 
-              file={file} 
-              onStage={() => handleStage(file.path)} 
-              onUnstage={() => handleUnstage(file.path)} 
-              isLast={index === files.length - 1} 
-            />
-          ))
-        )}
-      </View>
+
+        <View style={styles.fileList}>
+          {loading ? (
+            <ActivityIndicator color={Palette.primary} style={{ margin: 24 }} />
+          ) : files.length === 0 ? (
+            <Text style={{ padding: 24, textAlign: 'center', color: Palette.textSecondary }}>No changes</Text>
+          ) : (
+            files.map((file, index) => (
+              <ChangeRow
+                key={file.id}
+                file={file}
+                onStage={() => handleStage(file.path)}
+                onUnstage={() => handleUnstage(file.path)}
+                isLast={index === files.length - 1}
+              />
+            ))
+          )}
+        </View>
 
         <Text style={styles.summaryText}>
           {files.length} files • {stagedCount} staged • {modifiedCount} modified • +{totalAdded} -{totalRemoved}
         </Text>
-        
-        <View style={styles.amendRow}>
-          <View style={styles.toggleOuter}>
-            <View style={styles.toggleInner} />
-          </View>
-          <Text style={styles.amendText}>Amend {stagedCount} staged files</Text>
-        </View>
+
+
       </ScrollView>
 
-      <TouchableOpacity 
-        style={[styles.openModalBtn, stagedCount === 0 && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]} 
+      <TouchableOpacity
+        style={[styles.openModalBtn, stagedCount === 0 && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]}
         onPress={() => setIsCommitModalVisible(true)}
         disabled={stagedCount === 0}
       >
         <Text style={[styles.openModalBtnText, stagedCount === 0 && { color: Palette.textSecondary }]}>Review & Commit</Text>
       </TouchableOpacity>
-      
+
       <Modal
         visible={isCommitModalVisible}
         transparent
@@ -209,14 +204,14 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
             <View style={styles.commitBox}>
               <View style={styles.commitInputWrapper}>
-                <TextInput 
+                <TextInput
                   style={styles.commitSummaryInput}
                   placeholder="Summary (required)"
                   placeholderTextColor={Palette.textSecondary}
                   value={commitSummary}
                   onChangeText={setCommitSummary}
                 />
-                <TextInput 
+                <TextInput
                   style={styles.commitDescInput}
                   placeholder="Description (optional)"
                   placeholderTextColor={Palette.textSecondary}
@@ -227,12 +222,12 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
                   textAlignVertical="top"
                 />
               </View>
-              <TouchableOpacity 
-                style={[styles.commitBtn, !commitSummary.trim() && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]} 
+              <TouchableOpacity
+                style={[styles.commitBtn, !commitSummary.trim() && { opacity: 0.5, backgroundColor: Palette.surface, borderColor: Palette.border, borderWidth: 1 }]}
                 onPress={() => {
                   if (onCommit && commitSummary.trim()) {
-                    const fullMessage = commitDescription.trim() 
-                      ? `${commitSummary.trim()}\n\n${commitDescription.trim()}` 
+                    const fullMessage = commitDescription.trim()
+                      ? `${commitSummary.trim()}\n\n${commitDescription.trim()}`
                       : commitSummary.trim();
                     onCommit(fullMessage);
                     setCommitSummary('');
@@ -254,7 +249,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
 const styles = StyleSheet.create({
   statusOverview: { color: Palette.textSecondary, fontSize: 14, marginBottom: 12 },
-  
+
   fileList: { backgroundColor: Palette.surface, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: Palette.border, marginBottom: 16 },
   fileRow: { flexDirection: 'row', padding: 16, alignItems: 'center', backgroundColor: Palette.surface },
   borderBottom: { borderBottomWidth: 1, borderBottomColor: Palette.border },
@@ -265,28 +260,28 @@ const styles = StyleSheet.create({
   statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, borderWidth: 1 },
   statusBadgeText: { fontSize: 11, fontWeight: '700' },
   filePath: { color: Palette.textSecondary, fontSize: 13, fontFamily: Typography.mono },
-  
+
   diffStats: { alignItems: 'flex-end', justifyContent: 'center', backgroundColor: Palette.background, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   diffAdded: { color: Palette.textPrimary, fontSize: 12, fontWeight: '600' },
   diffRemoved: { color: '#ff7b72', fontSize: 12, fontWeight: '600' },
-  
+
   summaryText: { color: Palette.textSecondary, fontSize: 13, textAlign: 'center', marginBottom: 24 },
-  
-  commitBox: { },
+
+  commitBox: {},
   commitInputWrapper: { backgroundColor: Palette.background, borderRadius: 8, borderWidth: 1, borderColor: Palette.border, marginBottom: 16, overflow: 'hidden' },
   commitSummaryInput: { color: Palette.textPrimary, fontSize: 16, fontWeight: '600', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: Palette.border },
   commitDescInput: { color: Palette.textPrimary, fontSize: 15, paddingHorizontal: 16, paddingVertical: 14, minHeight: 120 },
   commitBtn: { backgroundColor: Palette.added, paddingVertical: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   commitBtnText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '800' },
-  
+
   openModalBtn: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: Palette.added, paddingVertical: 16, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 16, shadowColor: Palette.added, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   openModalBtnText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '800' },
-  
+
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: Palette.surface, borderRadius: 24, padding: 24, borderWidth: 1, borderColor: Palette.border },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   modalTitle: { color: Palette.textPrimary, fontSize: 20, fontWeight: '800' },
-  
+
   amendRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
   toggleOuter: { width: 36, height: 20, borderRadius: 10, backgroundColor: Palette.surface, borderWidth: 1, borderColor: Palette.border, justifyContent: 'center', paddingHorizontal: 2, marginRight: 12 },
   toggleInner: { width: 14, height: 14, borderRadius: 7, backgroundColor: Palette.textSecondary },
