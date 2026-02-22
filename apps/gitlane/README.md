@@ -1,50 +1,30 @@
-# Welcome to your Expo app 👋
+# GitLane Mobile Application 📱
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+> The front-end shell for the GitLane ecosystem.
 
-## Get started
+This directory contains the **Expo** implementation of GitLane. It coordinates the core packages (`gitlib`, `repo-fs`, `p2p`) into a seamless, high-performance mobile experience.
 
-1. Install dependencies
+## ✨ Highlights
+- **File-Based Routing**: Powered by `expo-router` for a web-like navigation experience on mobile.
+- **Glassmorphism UI**: High-fidelity dark mode with `expo-blur`.
+- **Pro Editor**: Full code editing capabilities with syntax highlighting.
+- **Git Dashboard**: Real-time status matrix visualization.
 
-   ```bash
-   npm install
-   ```
+## 🏃 Running Locally
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Ensure you have your dependencies installed from the root:
 
 ```bash
-npm run reset-project
+# from root
+npm install
+
+# inside apps/gitlane
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## 🏗 Structure
+- `src/app`: Application routes and layouts.
+- `src/components`: UI components (Homescreen, Folder Structure, Merge Conflict Resolver).
+- `src/hooks`: Custom hooks for repository state and auth.
 
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+For the full architectural vision, see the [Root README](../../README.md).

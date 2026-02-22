@@ -311,6 +311,10 @@ export async function remove({ fs, dir, filepath }: { fs: FS; dir: string; filep
   return git.remove({ fs, dir, filepath });
 }
 
+export async function resetIndex({ fs, dir, filepath }: { fs: FS; dir: string; filepath: string }) {
+  return git.resetIndex({ fs, dir, filepath });
+}
+
 export async function statusMatrix({ fs, dir, filter }: StatusMatrixParams) {
   return git.statusMatrix({ fs, dir, filter });
 }
