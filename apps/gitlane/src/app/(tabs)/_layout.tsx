@@ -57,39 +57,17 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="github-profile"
+        name="tools"
         options={{
-          href: null,
+          title: 'Dev Tools',
+          tabBarIcon: ({ focused }) => <TabBarIcon name="tools" focused={focused} />,
         }}
       />
-      <Tabs.Screen
-        name="git-test"
-        options={{
-          title: 'Git Test',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="git-test" focused={focused} />,
-        }}
-      />
-      <Tabs.Screen
-        name="p2p-test"
-        options={{
-          title: 'P2P Test',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="p2p-test" focused={focused} />,
-        }}
-      />
-      <Tabs.Screen
-        name="merge-test"
-        options={{
-          title: 'Merge Test',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="merge-test" focused={focused} />,
-        }}
-      />
-      <Tabs.Screen
-        name="conflict"
-        options={{
-          title: 'Conflict',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="conflict" focused={focused} />,
-        }}
-      />
+      <Tabs.Screen name="github-profile" options={{ href: null }} />
+      <Tabs.Screen name="git-test" options={{ href: null }} />
+      <Tabs.Screen name="p2p-test" options={{ href: null }} />
+      <Tabs.Screen name="merge-test" options={{ href: null }} />
+      <Tabs.Screen name="conflict" options={{ href: null }} />
     </Tabs>
   );
 }
