@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
+import { Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 const Palette = {
   background: '#0d1117',
@@ -13,17 +13,17 @@ const Palette = {
 };
 
 function TabBarIcon({ name, focused }: { name: string; focused: boolean }) {
-  const icons: Record<string, { icon: keyof typeof MaterialCommunityIcons.glyphMap; color: string }> = {
-    index: { icon: 'home', color: '#58a6ff' },
-    explore: { icon: 'compass', color: '#3fb950' },
+  const icons: Record<string, string> = {
+    index: '⌂',
+    'git-test': '⑂',
+    'p2p-test': '📡',
+    'merge-test': '🔀',
+    'conflict': '⚠️',
   };
-  const config = icons[name] || { icon: 'circle', color: Palette.textSecondary };
   return (
-    <MaterialCommunityIcons
-      name={config.icon}
-      size={24}
-      color={focused ? config.color : Palette.textSecondary}
-    />
+    <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.6 }}>
+      {icons[name] || '•'}
+    </Text>
   );
 }
 
@@ -57,42 +57,17 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="explore"
+        name="tools"
         options={{
-          title: 'Explore',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="explore" focused={focused} />,
+          title: 'Dev Tools',
+          tabBarIcon: ({ focused }) => <TabBarIcon name="tools" focused={focused} />,
         }}
       />
-      <Tabs.Screen
-        name="github-profile"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="git-test"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="p2p-test"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="merge-test"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="conflict"
-        options={{
-          href: null,
-        }}
-      />
+      <Tabs.Screen name="github-profile" options={{ href: null }} />
+      <Tabs.Screen name="git-test" options={{ href: null }} />
+      <Tabs.Screen name="p2p-test" options={{ href: null }} />
+      <Tabs.Screen name="merge-test" options={{ href: null }} />
+      <Tabs.Screen name="conflict" options={{ href: null }} />
     </Tabs>
   );
 }

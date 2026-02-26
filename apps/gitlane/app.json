@@ -8,7 +8,7 @@
     "scheme": "gitlane",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.nikhil.vishwakarma.gitlane"
     },
     "android": {
@@ -21,6 +21,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.nikhil.vishwakarma.gitlane",
+      "usesCleartextTraffic": true,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
@@ -51,11 +52,19 @@
           "recordAudioAndroid": true
         }
       ],
-      "expo-dev-client"
+      [
+        "expo-dev-client"
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "66740e68-384b-424e-abd7-0b82fd4240cf"
+      }
     }
   }
 }

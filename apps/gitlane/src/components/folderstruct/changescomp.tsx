@@ -4,11 +4,11 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Swipeable } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Palette, Typography } from '../../../Theme';
-import { statusMatrix, add, remove } from '@repo/gitlib';
+import { statusMatrix, add, remove, resetIndex } from '@repo/gitlib';
 
-type ChangeFile = { id: string; name: string; status: string; added: number; removed: number; path: string; color: string; };
+type ChangeFile = { id: string; name: string; status: string; added: number; removed: number; path: string; color: string; head: number; };
 
-const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onStage: () => void, onUnstage: () => void, isLast: boolean }) => {
+const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onStage: () => void, onUnstage: (head: number) => void, isLast: boolean }) => {
   const swipeableRef = useRef<any>(null);
 
   const renderLeftActions = (progress: RNAnimated.AnimatedInterpolation<number>, dragX: RNAnimated.AnimatedInterpolation<number>) => {
@@ -41,7 +41,7 @@ const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onS
         swipeableRef.current?.close();
       }}
       onSwipeableRightOpen={() => {
-        onUnstage();
+        onUnstage(file.head);
         swipeableRef.current?.close();
       }}
       friction={1}
@@ -59,10 +59,12 @@ const ChangeRow = ({ file, onStage, onUnstage, isLast }: { file: ChangeFile, onS
           <Text style={styles.filePath}>{file.path}</Text>
         </View>
 
-        <View style={styles.diffStats}>
-          <Text style={styles.diffAdded}>+{file.added}</Text>
-          <Text style={styles.diffRemoved}>-{file.removed}</Text>
-        </View>
+        {(file.added > 0 || file.removed > 0) && (
+          <View style={styles.diffStats}>
+            {file.added > 0 && <Text style={styles.diffAdded}>+{file.added}</Text>}
+            {file.removed > 0 && <Text style={styles.diffRemoved}>-{file.removed}</Text>}
+          </View>
+        )}
       </View>
     </Swipeable>
   );
@@ -111,7 +113,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
         if (status !== 'Unknown') {
           const name = (filepath as string).split('/').pop() || filepath as string;
-          changes.push({ id: String(i), name, status, added: 0, removed: 0, path: filepath as string, color });
+          changes.push({ id: String(i), name, status, added: 0, removed: 0, path: filepath as string, color, head: head as number });
         }
       });
       setFiles(changes);
@@ -124,56 +126,28 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
   useEffect(() => { fetchChanges(); }, [fetchChanges]);
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // STAGE (git add) - Updates .git/index LOCALLY
-  // ═══════════════════════════════════════════════════════════════════════
   const handleStage = async (filepath: string) => {
-    console.log('───────────────────────────────────────────');
-    console.log('[STAGE] Staging file:', filepath);
-    console.log('[STAGE] Repo:', repo.dir);
-    console.log('[STAGE] Reading file from working directory...');
-    
     try {
       await add({ fs: repo.fs, dir: repo.dir, filepath });
-      
-      console.log('[STAGE] ✓ File added to .git/index');
-      console.log('[STAGE] ✓ Blob stored in .git/objects/');
-      console.log('[STAGE] NO network call - all local');
-      console.log('───────────────────────────────────────────');
-      
       setExplicitlyUnstaged(prev => {
         const next = new Set(prev);
         next.delete(filepath);
         return next;
       });
       await fetchChanges();
-    } catch (e) { 
-      console.error('[STAGE] ✗ Failed:', e); 
-    }
+    } catch (e) { console.error(e); }
   };
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // UNSTAGE (git restore --staged) - Removes from .git/index LOCALLY
-  // ═══════════════════════════════════════════════════════════════════════
-  const handleUnstage = async (filepath: string) => {
-    console.log('───────────────────────────────────────────');
-    console.log('[UNSTAGE] Unstaging file:', filepath);
-    console.log('[UNSTAGE] Repo:', repo.dir);
-    console.log('[UNSTAGE] Removing from .git/index...');
-    
+  const handleUnstage = async (filepath: string, headStatus: number) => {
     try {
-      await remove({ fs: repo.fs, dir: repo.dir, filepath });
-      
-      console.log('[UNSTAGE] ✓ File removed from .git/index');
-      console.log('[UNSTAGE] ✓ File still exists in working directory');
-      console.log('[UNSTAGE] NO network call - all local');
-      console.log('───────────────────────────────────────────');
-      
+      if (headStatus === 0) {
+        await remove({ fs: repo.fs, dir: repo.dir, filepath });
+      } else {
+        await resetIndex({ fs: repo.fs, dir: repo.dir, filepath });
+      }
       setExplicitlyUnstaged(prev => new Set(prev).add(filepath));
       await fetchChanges();
-    } catch (e) { 
-      console.error('[UNSTAGE] ✗ Failed:', e); 
-    }
+    } catch (e) { console.error(e); }
   };
 
   const totalAdded = files.reduce((acc, f) => acc + (f.added || 0), 0);
@@ -197,7 +171,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
                 key={file.id}
                 file={file}
                 onStage={() => handleStage(file.path)}
-                onUnstage={() => handleUnstage(file.path)}
+                onUnstage={() => handleUnstage(file.path, file.head)}
                 isLast={index === files.length - 1}
               />
             ))
@@ -205,7 +179,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
         </View>
 
         <Text style={styles.summaryText}>
-          {files.length} files • {stagedCount} staged • {modifiedCount} modified • +{totalAdded} -{totalRemoved}
+          {files.length} files • {stagedCount} staged • {modifiedCount} modified{(totalAdded > 0 || totalRemoved > 0) ? ` • +${totalAdded} -${totalRemoved}` : ''}
         </Text>
 
 

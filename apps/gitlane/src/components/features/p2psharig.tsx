@@ -1,74 +1,3 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════
- * P2P SHARING - UI COMPONENT
- * ═══════════════════════════════════════════════════════════════════════════
- * 
- * FLOW TRACE:
- * 
- * ┌─────────────────────────────────────────────────────────────────────────┐
- * │                        HOST MODE (Share a repo)                        │
- * ├─────────────────────────────────────────────────────────────────────────┤
- * │ 1. User taps "Host / Export" → setMode('selectRepo')                   │
- * │ 2. User selects repo → startHost(repoName)                             │
- * │ 3. startHost() calls: startPersistentHosting({ git, fs, dir, name })        │
- * │    ↓                                                                   │
- * │    ┌─────────────────────────────────────────────────────────────────┐ │
- * │    │ SERVER SIDE (packages/p2p/src/host.ts)                         │ │
- * │    │ - Gets local IP (10.10.x.x)                                    │ │
- * │    │ - Starts TCP server on random port                             │ │
- * │    │ - Returns URL: http://10.10.x.x:PORT/repo.git                  │ │
- * │    └─────────────────────────────────────────────────────────────────┘ │
- * │ 4. QR code displayed with URL                                          │
- * │ 5. Server listens for:                                                 │
- * │    - GET /info/refs → advertise branches (clone/fetch)                │
- * │    - POST /git-upload-pack → send packfile (clone/fetch)              │
- * │    - POST /git-receive-pack → receive packfile (push)                 │
- * └─────────────────────────────────────────────────────────────────────────┘
- * 
- * ┌─────────────────────────────────────────────────────────────────────────┐
- * │                      CLIENT MODE (Clone a repo)                        │
- * ├─────────────────────────────────────────────────────────────────────────┤
- * │ 1. User taps "Join / Import" → setMode('scanning')                     │
- * │ 2. Scanner component activates (useScanSession hook)                   │
- * │    ↓                                                                   │
- * │    ┌─────────────────────────────────────────────────────────────────┐ │
- * │    │ CLIENT SIDE (packages/p2p/src/client.tsx)                      │ │
- * │    │ - Camera opens, scans QR code                                   │ │
- * │    │ - Extracts URL from QR                                          │ │
- * │    │ - Tests reachability (fetch /info/refs)                         │ │
- * │    │ - Returns { success: true, url }                                │ │
- * │    └─────────────────────────────────────────────────────────────────┘ │
- * │ 3. doClone(url) is called                                              │
- * │ 4. Creates local repo: createRepo(repoName)                           │
- * │ 5. Calls clone({ fs, dir, url }) → isomorphic-git clone               │
- * │    ↓                                                                   │
- * │    ┌─────────────────────────────────────────────────────────────────┐ │
- * │    │ GIT PROTOCOL (isomorphic-git)                                   │ │
- * │    │ - GET /info/refs?service=git-upload-pack                        │ │
- * │    │ - POST /git-upload-pack with "want" commits                     │ │
- * │    │ - Receives packfile with all objects                            │ │
- * │    │ - Writes to local .git/objects/                                 │ │
- * │    │ - Checks out files to working directory                         │ │
- * │    └─────────────────────────────────────────────────────────────────┘ │
- * └─────────────────────────────────────────────────────────────────────────┘
- * 
- * ┌─────────────────────────────────────────────────────────────────────────┐
- * │                     PUSH/PULL FROM CLIENT (After clone)                │
- * ├─────────────────────────────────────────────────────────────────────────┤
- * │ Client has cloned repo with origin = http://10.10.x.x:PORT/repo.git    │
- * │                                                                         │
- * │ PUSH:                                                                   │
- * │   push({ fs, dir, branch }) → sends packfile to host                   │
- * │   → Host receives in handleReceivePack()                               │
- * │   → Updates refs/heads/main on HOST's filesystem                       │
- * │                                                                         │
- * │ PULL:                                                                   │
- * │   pull({ fs, dir, ref }) → requests updates from host                  │
- * │   → Host sends packfile in handleUploadPack()                          │
- * │   → Client updates local .git/objects/                                 │
- * └─────────────────────────────────────────────────────────────────────────┘
- */
-
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -77,53 +6,34 @@ import QRCode from 'react-native-qrcode-svg';
 import { Palette } from '../../../Theme';
 import { listRepos, getRepo, createRepo } from '@repo/repo-fs';
 import { clone } from '@repo/gitlib';
-import { startPersistentHosting, stopHosting as stopP2PServer, useScanSession, HostResult } from '@repo/p2p';
+import { startHosting, useScanSession, HostResult } from '@repo/p2p';
 import * as git from 'isomorphic-git';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// TYPES
-// ─────────────────────────────────────────────────────────────────────────────
 
 type RepoInfo = {
   name: string;
   branch: string;
 };
 
-// Mode flow: menu → selectRepo → hosting (HOST) | menu → scanning → cloning (CLIENT)
 type Mode = 'menu' | 'selectRepo' | 'hosting' | 'scanning' | 'cloning';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MAIN COMPONENT
-// ─────────────────────────────────────────────────────────────────────────────
 
 export default function P2PSharing({ visible, onClose, onRepoCloned }: { 
   visible?: boolean; 
   onClose?: () => void;
   onRepoCloned?: () => void;
 }) {
-  // ═══════════════════════════════════════════════════════════════════════
-  // STATE - Tracks current mode and data
-  // ═══════════════════════════════════════════════════════════════════════
-  const [mode, setMode] = useState<Mode>('menu');           // Current screen
-  const [repos, setRepos] = useState<RepoInfo[]>([]);       // Available repos to host
-  const [selectedRepo, setSelectedRepo] = useState<string | null>(null);  // Selected repo name
-  const [hostResult, setHostResult] = useState<HostResult | null>(null);  // Server URL + stop fn
-  const [logs, setLogs] = useState<string[]>([]);           // Debug logs
-  const [busy, setBusy] = useState(false);                  // Loading state
-  const [scanError, setScanError] = useState<string | null>(null);  // Scan error message
+  const [mode, setMode] = useState<Mode>('menu');
+  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [hostResult, setHostResult] = useState<HostResult | null>(null);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   
-  // stopRef holds the server stop function - call it to stop hosting
   const stopRef = useRef<(() => void) | null>(null);
-  
-  // Scanner component and result promise from client.tsx
   const { Scanner, result } = useScanSession();
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // LOGGING - Shows trace in UI
-  // ═══════════════════════════════════════════════════════════════════════
   const log = (msg: string) => {
-    console.log(`[P2PSharing] ${msg}`);
-    setLogs(prev => [...prev, msg]);
+        setLogs(prev => [...prev, msg]);
   };
 
   useEffect(() => {
@@ -133,8 +43,24 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
       setHostResult(null);
       setSelectedRepo(null);
       setScanError(null);
-    } 
+    } else {
+      // Cleanup when modal is hidden
+      if (stopRef.current) {
+                stopRef.current();
+        stopRef.current = null;
+      }
+    }
   }, [visible]);
+
+  // Ensure cleanup on component unmount
+  useEffect(() => {
+    return () => {
+      if (stopRef.current) {
+                stopRef.current();
+        stopRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (mode === 'selectRepo') {
@@ -177,100 +103,48 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
     }
   };
 
-// ═══════════════════════════════════════════════════════════════════════
-// START HOST - Starts P2P server and sets origin
-// ═══════════════════════════════════════════════════════════════════════
-const startHost = async (repoName: string) => {
-  console.log('═══════════════════════════════════════════════════════════');
-  console.log('[HOST] Starting P2P host for:', repoName);
-  
-  setBusy(true);
-  setMode('hosting');
-  setSelectedRepo(repoName);
-  log(`Starting host for ${repoName}...`);
-  
-  try {
-    const repo = getRepo(repoName);
-    console.log('[HOST] Local repo path:', repo.dir);
-    console.log('[HOST] Calling startPersistentHosting() to create TCP server...');
-    
-    const r = await startPersistentHosting({ git, fs: repo.fs, dir: repo.dir, name: repoName });
-    
-    console.log('[HOST] ✓ TCP server started');
-    console.log('[HOST] ✓ URL generated:', r.url);
-    
-    stopRef.current = r.stop;
-    setHostResult(r);
-    log(`Hosting at ${r.url}`);
-    if (r.hotspotNote) log(r.hotspotNote);
-    
-    // WHY SET ORIGIN?
-    // - Allows other devices to push to this repo
-    // - Git uses origin to know where to send/receive commits
-    // - Without origin, git push wouldn't know the URL
-    console.log('[HOST] Setting origin to P2P URL...');
-    
-    await git.addRemote({ 
-      fs: repo.fs, 
-      dir: repo.dir, 
-      remote: 'origin', 
-      url: r.url,
-      force: true 
-    });
-    
-    console.log('[HOST] ✓ Origin set in .git/config');
-    log('Origin set to P2P URL');
-    
-    const remotesAfter = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-    console.log('[HOST] Remotes:', remotesAfter);
-    log(`Remotes after: ${JSON.stringify(remotesAfter)}`);
-    
-    console.log('[HOST] ✓ Server ready - waiting for connections');
-    console.log('═══════════════════════════════════════════════════════════');
-    
-  } catch (e: any) {
-    console.error('[HOST] ✗ Failed:', e?.message || e);
-    log(`Failed: ${e?.message || e}`);
-  } finally {
-    setBusy(false);
-  }
-};
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // CLONE - Downloads repo from P2P server
-  // ═══════════════════════════════════════════════════════════════════════
-  const doClone = async (url: string) => {
-    console.log('═══════════════════════════════════════════════════════════');
-    console.log('[CLONE] Starting clone from:', url);
-    
+  const startHost = async (repoName: string) => {
     setBusy(true);
-    log(`Cloning from ${url}...`);
+    setMode('hosting');
+    setSelectedRepo(repoName);
+    log(`Starting host for ${repoName}...`);
+    
+    try {
+      const repo = getRepo(repoName);
+      const r = await startHosting({ git, fs: repo.fs, dir: repo.dir, name: repoName });
+      stopRef.current = r.stop;
+      setHostResult(r);
+      log(`Hosting at ${r.url}`);
+      if (r.hotspotNote) log(r.hotspotNote);
+    } catch (e: any) {
+      log(`Failed: ${e?.message || e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doClone = async (url: string) => {
+    setBusy(true);
+        log(`Cloning from ${url}...`);
     
     try {
       const parts = url.split('/');
       const namePart = parts[parts.length - 1].replace('.git', '');
       const repoName = `${namePart}-p2p-${Date.now()}`;
       
-      console.log('[CLONE] Creating local repo:', repoName);
+            
       const repo = createRepo(repoName);
-      console.log('[CLONE] Local path:', repo.dir);
-      
-      console.log('[CLONE] HTTP GET to:', url);
-      console.log('[CLONE] Downloading objects...');
-      
+            
+            
       await clone({ fs: repo.fs, dir: repo.dir, url });
       
-      console.log('[CLONE] ✓ Objects downloaded to .git/objects/');
-      console.log('[CLONE] ✓ Files checked out to working directory');
-      console.log('[CLONE] ✓ Origin automatically set to:', url);
+            
+      // Check what remotes exist after clone
+            const remotesAfterClone = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+            log(`Remotes after clone: ${remotesAfterClone.length > 0 ? remotesAfterClone.map((r: any) => `${r.remote}=${r.url}`).join(', ') : 'NONE'}`);
       
-      const remotesAfterClone = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-      console.log('[CLONE] Remotes:', remotesAfterClone);
-      log(`Remotes after clone: ${remotesAfterClone.length > 0 ? remotesAfterClone.map((r: any) => `${r.remote}=${r.url}`).join(', ') : 'NONE'}`);
-      
-      console.log('[CLONE] ✓ Clone complete');
-      console.log('═══════════════════════════════════════════════════════════');
-      
+      // For now, KEEP the remote so push/pull works while server is running
+      // User should stop server explicitly when done
       log(`Cloned to ${repoName}`);
       
       setTimeout(() => {
@@ -278,8 +152,7 @@ const startHost = async (repoName: string) => {
         onClose?.();
       }, 2000);
     } catch (e: any) {
-      console.error('[CLONE] ✗ Failed:', e?.message || e);
-      log(`Clone failed: ${e?.message || e}`);
+            log(`Clone failed: ${e?.message || e}`);
       setScanError(e?.message || 'Clone failed');
       setMode('scanning');
     } finally {
@@ -288,15 +161,14 @@ const startHost = async (repoName: string) => {
   };
 
   const stopHosting = () => {
-    console.log('[HOST] Stopping P2P server...');
     stopRef.current?.();
     stopRef.current = null;
-    stopP2PServer(selectedRepo || undefined);
     setHostResult(null);
     setMode('menu');
   };
 
   const handleClose = () => {
+    stopRef.current?.();
     onClose?.();
   };
 
@@ -484,7 +356,7 @@ const styles = StyleSheet.create({
   qrContainer: { alignItems: 'center', padding: 20, backgroundColor: Palette.background, borderRadius: 16, marginBottom: 16 },
   urlText: { color: Palette.textPrimary, fontSize: 12, marginTop: 16, fontFamily: 'monospace' },
   hintText: { color: Palette.textSecondary, fontSize: 11, marginTop: 8, textAlign: 'center' },
-  scannerContainer: { height: 250, borderRadius: 16, overflow: 'hidden', backgroundColor: Palette.background },
+  scannerContainer: { height: 400, borderRadius: 16, overflow: 'hidden', backgroundColor: Palette.background },
   errorText: { color: Palette.danger, textAlign: 'center', marginTop: 16 },
   logContainer: { backgroundColor: Palette.background, borderRadius: 12, padding: 12, marginTop: 16, maxHeight: 100 },
   logText: { color: Palette.textSecondary, fontSize: 11, fontFamily: 'monospace', marginBottom: 4 },

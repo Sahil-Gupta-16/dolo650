@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "declarationDir": "dist",
+    "outDir": "dist",
+    "rootDir": "src",
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "allowSyntheticDefaultImports": true
+  },
+<<<<<<< HEAD
+  "include": [
+    "src"
+  ]
+}
+=======
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
+>>>>>>> 8722324c35f101a07f381ba71868a9239053e3f9

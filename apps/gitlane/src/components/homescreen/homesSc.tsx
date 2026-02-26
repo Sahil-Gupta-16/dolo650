@@ -1,175 +1,9 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════
- * GITLANE HOME - GIT WORKFLOW TRACE
- * ═══════════════════════════════════════════════════════════════════════════
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    GIT ARCHITECTURE OVERVIEW                            ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   ┌─────────────────────────────────────────────────────────────────┐   ║
- * ║   │                    LOCAL FILESYSTEM                             │   ║
- * ║   │                                                                 │   ║
- * ║   │   /repos/BudgetApp/                                             │   ║
- * ║   │   ├── .git/                                                     │   ║
- * ║   │   │   ├── objects/     ← Git stores ALL data here (commits,    │   ║
- * ║   │   │   │                   trees, blobs, packfiles)             │   ║
- * ║   │   │   ├── refs/         ← Branch pointers (heads/main, etc)    │   ║
- * ║   │   │   ├── index         ← Staging area (what's staged)         │   ║
- * ║   │   │   ├── HEAD          ← Current branch pointer               │   ║
- * ║   │   │   └── config        ← Remote URLs (origin = github/p2p)    │   ║
- * ║   │   │                                                             │   ║
- * ║   │   └── src/               ← Working directory (actual files)    │   ║
- * ║   │       ├── App.js                                               │   ║
- * ║   │       └── ...                                                  │   ║
- * ║   └─────────────────────────────────────────────────────────────────┘   ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    STAGING (git add) - LOCAL ONLY                        ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   USER: Selects file → taps "Stage"                                     ║
- * ║          ↓                                                              ║
- * ║   CODE: add({ fs, dir, filepath })                                      ║
- * ║          ↓                                                              ║
- * ║   GIT:  1. Reads file from working directory (src/App.js)               ║
- * ║         2. Computes SHA-1 hash of content                               ║
- * ║         3. Stores blob object in .git/objects/                          ║
- * ║         4. Updates .git/index with: filepath + SHA                      ║
- * ║          ↓                                                              ║
- * ║   RESULT: File is now "staged" - ready to commit                        ║
- * ║                                                                         ║
- * ║   NOTE: NO network call! All happens on device's local storage.         ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    COMMIT (git commit) - LOCAL ONLY                      ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   USER: Types message → taps "Commit"                                   ║
- * ║          ↓                                                              ║
- * ║   CODE: commit({ fs, dir, message, author })                            ║
- * ║          ↓                                                              ║
- * ║   GIT:  1. Reads .git/index (staged files)                              ║
- * ║         2. Creates tree object (directory structure)                    ║
- * ║         3. Creates commit object with:                                  ║
- * ║            - tree SHA                                                   ║
- * ║            - parent commit SHA                                          ║
- * ║            - author info                                                ║
- * ║            - message                                                    ║
- * ║         4. Stores commit in .git/objects/                               ║
- * ║         5. Updates .git/refs/heads/main to new commit SHA               ║
- * ║          ↓                                                              ║
- * ║   RESULT: New commit created LOCALLY                                    ║
- * ║                                                                         ║
- * ║   NOTE: NO network call! Commit exists only on your device.             ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    PUSH (git push) - NETWORK CALL                        ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   USER: Taps "Push"                                                     ║
- * ║          ↓                                                              ║
- * ║   CODE: push({ fs, dir, branch })                                       ║
- * ║          ↓                                                              ║
- * ║   GIT:  1. Reads .git/config for remote.origin.url                      ║
- * ║         2. Determines what commits to send (local vs remote diff)       ║
- * ║         3. Creates packfile with missing objects                        ║
- * ║         4. HTTP POST to remote.origin.url                               ║
- * ║          ↓                                                              ║
- * ║   ╔═════════════════════════════════════════════════════════════════╗   ║
- * ║   ║  IF origin = GitHub (https://github.com/user/repo.git)         ║   ║
- * ║   ║  → Sends to GitHub servers                                     ║   ║
- * ║   ║  → Requires auth token                                         ║   ║
- * ║   ╚═════════════════════════════════════════════════════════════════╝   ║
- * ║   ╔═════════════════════════════════════════════════════════════════╗   ║
- * ║   ║  IF origin = P2P (http://10.10.x.x:7878/repo.git)              ║   ║
- * ║   ║  → Sends to another device on local network                    ║   ║
- * ║   ║  → NO auth required (trusted local network)                    ║   ║
- * ║   ║  → Server runs in packages/p2p/src/host.ts                     ║   ║
- * ║   ╚═════════════════════════════════════════════════════════════════╝   ║
- * ║          ↓                                                              ║
- * ║   RESULT: Commits now on remote server                                  ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    PULL (git pull) - NETWORK CALL                        ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   USER: Taps "Pull"                                                     ║
- * ║          ↓                                                              ║
- * ║   CODE: pull({ fs, dir, ref, author })                                  ║
- * ║          ↓                                                              ║
- * ║   GIT:  1. Reads .git/config for remote.origin.url                      ║
- * ║         2. HTTP GET to fetch remote commits                             ║
- * ║         3. Receives packfile with new objects                           ║
- * ║         4. Stores objects in .git/objects/                              ║
- * ║         5. Updates .git/refs/remotes/origin/main                        ║
- * ║         6. Merges remote changes into local branch                      ║
- * ║          ↓                                                              ║
- * ║   RESULT: Local repo now has remote commits                             ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    WHY SET ORIGIN FOR P2P?                               ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   When you clone from GitHub:                                           ║
- * ║   → git clone https://github.com/user/repo.git                          ║
- * ║   → Git AUTOMATICALLY sets:                                             ║
- * ║      remote.origin.url = https://github.com/user/repo.git               ║
- * ║   → So "git push" knows where to send commits                           ║
- * ║                                                                         ║
- * ║   When you clone from P2P:                                              ║
- * ║   → git clone http://10.10.x.x:7878/repo.git                            ║
- * ║   → Git AUTOMATICALLY sets:                                             ║
- * ║      remote.origin.url = http://10.10.x.x:7878/repo.git                 ║
- * ║   → So "git push" sends to the P2P device                               ║
- * ║                                                                         ║
- * ║   When you HOST a repo via P2P:                                         ║
- * ║   → Your repo may not have origin set (local-only repo)                 ║
- * ║   → We ADD origin so you can receive pushes from others                 ║
- * ║   → git addRemote({ remote: 'origin', url: 'http://...' })              ║
- * ║                                                                         ║
- * ║   This allows:                                                          ║
- * ║   - Other devices to clone from you                                     ║
- * ║   - Other devices to push to you (you receive their commits)            ║
- * ║   - You can push to yourself (if needed)                                ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- * 
- * ╔═════════════════════════════════════════════════════════════════════════╗
- * ║                    STATUS MATRIX - LOCAL ONLY                            ║
- * ╠═════════════════════════════════════════════════════════════════════════╣
- * ║                                                                         ║
- * ║   statusMatrix({ fs, dir }) returns array of [filepath, head, workdir, stage]
- * ║                                                                         ║
- * ║   head:    0=file not in last commit, 1=file in last commit             ║
- * ║   workdir: 0=deleted, 1=unchanged, 2=modified/new                       ║
- * ║   stage:   0=unstaged, 1=staged same as head, 2=staged with changes     ║
- * ║                                                                         ║
- * ║   Example:                                                              ║
- * ║   ['src/App.js', 1, 2, 1] → Modified but not staged (workdir=2, stage=1)║
- * ║   ['src/App.js', 1, 2, 2] → Modified and staged (stage=2)               ║
- * ║   ['src/new.js',  0, 2, 0] → New untracked file (head=0)                ║
- * ║                                                                         ║
- * ║   This is what makes the home screen SLOW - it scans every file!        ║
- * ║                                                                         ║
- * ╚═════════════════════════════════════════════════════════════════════════╝
- */
-
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, RefreshControl, Pressable, Modal, TextInput } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
 import { Palette, Typography } from '../../../Theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
@@ -216,6 +50,10 @@ export default function GitLaneHome() {
   const [showProfile, setShowProfile] = useState(false);
   const [user, setUser] = useState<GitHubUser | null>(null);
 
+  // New state to prompt for remote URL before push/pull if missing
+  const [remotePrompt, setRemotePrompt] = useState<{ repoName: string, branchName: string, action: 'push' | 'pull' } | null>(null);
+  const [remotePromptUrl, setRemotePromptUrl] = useState('');
+
   useEffect(() => {
     getStoredUser().then(setUser);
   }, []);
@@ -238,8 +76,12 @@ export default function GitLaneHome() {
             const repoData = getRepo(name);
 
             // Branch
-            const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
-            if (current) branch = current;
+            try {
+              const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
+              if (current) branch = current;
+            } catch (e) {
+              // Ignore if HEAD not found or empty repo
+            }
 
             // Commits
             try {
@@ -344,176 +186,102 @@ export default function GitLaneHome() {
     }
   };
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // COMMIT - Creates commit LOCALLY in .git/objects/
-  // ═══════════════════════════════════════════════════════════════════════
   const handleCommitRepo = async (repoName: string, message: string) => {
-    console.log('═══════════════════════════════════════════════════════════');
-    console.log('[COMMIT] Starting commit for repo:', repoName);
-    console.log('[COMMIT] Message:', message);
-    
     try {
       const repo = getRepo(repoName);
-      console.log('[COMMIT] Local repo path:', repo.dir);
-      console.log('[COMMIT] Creating commit object in .git/objects/...');
-      
       await commit({
         fs: repo.fs,
         dir: repo.dir,
         message,
         author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
       });
-      
-      console.log('[COMMIT] ✓ Commit created LOCALLY');
-      console.log('[COMMIT] ✓ .git/refs/heads/main updated');
-      console.log('[COMMIT] NO network call - commit only on this device');
-      console.log('═══════════════════════════════════════════════════════════');
-      
       loadRepos();
     } catch (e) {
-      console.error('[COMMIT] ✗ Failed:', e);
+      console.error(e);
     }
   };
 
-// ═══════════════════════════════════════════════════════════════════════
-// PUSH - Sends commits to remote (GitHub or P2P)
-// ═══════════════════════════════════════════════════════════════════════
-const handlePushRepo = async (repoName: string, branchName: string) => {
-  console.log('═══════════════════════════════════════════════════════════');
-  console.log('[PUSH] Starting push for repo:', repoName);
-  console.log('[PUSH] Branch:', branchName);
-  
-  try {
-    const repo = getRepo(repoName);
-    console.log('[PUSH] Local repo path:', repo.dir);
-    
-    const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-    console.log('[PUSH] Remotes found:', remotes);
-    
-    if (remotes.length === 0) {
-      console.log('[PUSH] ✗ No remote configured');
-      Alert.alert('No Remote Configured', 'This repository has no remote URL...');
-      return;
-    }
-    
-    const remoteUrl = remotes[0].url;
-    const isGitHub = remoteUrl.includes('github.com');
-    
-    console.log('[PUSH] Remote URL:', remoteUrl);
-    console.log('[PUSH] Is GitHub?', isGitHub);
-    
-    if (isGitHub) {
-      console.log('[PUSH] → Pushing to GitHub (requires auth)');
-      const token = await getStoredToken();
-      if (!token) {
-        console.log('[PUSH] ✗ No GitHub token');
-        throw new Error("Not logged in to GitHub!");
+  const handlePushRepo = async (repoName: string, branchName: string) => {
+    try {
+      const repo = getRepo(repoName);
+      const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+
+      if (remotes.length === 0) {
+        setRemotePrompt({ repoName, branchName, action: 'push' });
+        return;
       }
-      
-      console.log('[PUSH] HTTP POST to:', remoteUrl);
+
+      const token = await getStoredToken();
+      if (!token) throw new Error("Not logged in to GitHub!");
+
+      Alert.alert('Pushing...', `Pushing branch '${branchName}' to ${remotes[0].remote}`);
+
       await push({
         fs: repo.fs,
         dir: repo.dir,
         branch: branchName,
         onAuth: () => ({ username: token, password: 'x-oauth-basic' })
       });
-      console.log('[PUSH] ✓ Pushed to GitHub');
-    } else {
-      console.log('[PUSH] → Pushing to P2P server (no auth needed)');
-      console.log('[PUSH] HTTP POST to:', remoteUrl);
-      console.log('[PUSH] Local fs/dir:', repo.dir, branchName);
-      
-      await push({
-        fs: repo.fs,
-        dir: repo.dir,
-        branch: branchName
-      });
-      console.log('[PUSH] ✓ Pushed to P2P server');
+
+      Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
+    } catch (e: any) {
+      console.error(e);
+      Alert.alert('Push Failed', e.message);
     }
-    
-    console.log('[PUSH] ✓ Complete - commits sent to remote');
-    console.log('═══════════════════════════════════════════════════════════');
-    Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
-  } catch (e: any) {
-    console.log(e)
-  }
-};
+  };
 
-
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // PULL - Fetches commits from remote (GitHub or P2P)
-  // ═══════════════════════════════════════════════════════════════════════
   const handlePullRepo = async (repoName: string, branchName: string) => {
-    console.log('═══════════════════════════════════════════════════════════');
-    console.log('[PULL] Starting pull for repo:', repoName);
-    console.log('[PULL] Branch:', branchName);
-    
     try {
       const repo = getRepo(repoName);
-      console.log('[PULL] Local repo path:', repo.dir);
-      
       const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
-      console.log('[PULL] Remotes found:', remotes);
-      
+
       if (remotes.length === 0) {
-        console.log('[PULL] ✗ No remote configured');
-        Alert.alert(
-          'No Remote Configured', 
-          'This repository has no remote URL. It was likely cloned locally via P2P.\n\nP2P-cloned repos are local-only and cannot pull from a remote server.'
-        );
+        setRemotePrompt({ repoName, branchName, action: 'pull' });
         return;
       }
-      
-      const remoteUrl = remotes[0].url;
-      const isGitHub = remoteUrl.includes('github.com');
-      
-      console.log('[PULL] Remote URL:', remoteUrl);
-      console.log('[PULL] Is GitHub?', isGitHub);
-      
-      let res;
-      if (isGitHub) {
-        console.log('[PULL] → Pulling from GitHub (requires auth)');
-        const token = await getStoredToken();
-        if (!token) {
-          console.log('[PULL] ✗ No GitHub token');
-          throw new Error("Not logged in to GitHub!");
-        }
-        
-        console.log('[PULL] HTTP GET to:', remoteUrl);
-        res = await pullWithConflictDetection({
-          fs: repo.fs,
-          dir: repo.dir,
-          ref: branchName,
-          author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
-          onAuth: () => ({ username: token, password: 'x-oauth-basic' })
-        });
-        console.log('[PULL] ✓ Pulled from GitHub');
-      } else {
-        console.log('[PULL] → Pulling from P2P server (no auth needed)');
-        console.log('[PULL] HTTP GET to:', remoteUrl);
-        
-        res = await pullWithConflictDetection({
-          fs: repo.fs,
-          dir: repo.dir,
-          ref: branchName,
-          author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` }
-        });
-        console.log('[PULL] ✓ Pulled from P2P server');
-      }
-      
+
+      const token = await getStoredToken();
+
+      Alert.alert('Pulling...', `Pulling branch '${branchName}' from ${remotes[0].remote}`);
+
+      const res = await pullWithConflictDetection({
+        fs: repo.fs,
+        dir: repo.dir,
+        ref: branchName,
+        author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
+        ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {})
+      });
       if (res.status === 'conflict') {
-        console.log('[PULL] ⚠ Merge conflicts detected');
         Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
       } else {
-        console.log('[PULL] ✓ Complete - commits fetched and merged');
-        console.log('═══════════════════════════════════════════════════════════');
         Alert.alert('Success', `Successfully pulled branch '${branchName}'!`);
       }
       loadRepos();
     } catch (e: any) {
-      console.error('[PULL] ✗ Failed:', e?.message || e);
-      Alert.alert('Pull Failed', e?.message || 'Pull failed');
+      console.error(e);
+      Alert.alert('Pull Failed', e.message);
+    }
+  };
+
+  const handleSetRemoteAndProceed = async () => {
+    if (!remotePrompt || !remotePromptUrl.trim()) return;
+    try {
+      const { repoName, branchName, action } = remotePrompt;
+      const repo = getRepo(repoName);
+      await git.addRemote({ fs: repo.fs, dir: repo.dir, remote: 'origin', url: remotePromptUrl.trim() });
+
+      const currentAction = action;
+      setRemotePrompt(null);
+      setRemotePromptUrl('');
+
+      if (currentAction === 'push') {
+        await handlePushRepo(repoName, branchName);
+      } else {
+        await handlePullRepo(repoName, branchName);
+      }
+    } catch (e) {
+      console.error(e);
+      Alert.alert("Error", "Could not add remote to repository.");
     }
   };
 
@@ -570,9 +338,9 @@ const handlePushRepo = async (repoName: string, branchName: string) => {
           <View>
             <Text style={styles.title}>GitLane</Text>
             {user ? (
-               <Animated.Text entering={FadeInDown.delay(200)} style={styles.greeting}>
-                 Welcome back, <Text style={styles.greetingName}>{user.name || user.login}</Text> 
-               </Animated.Text>
+              <Animated.Text entering={FadeInDown.delay(200)} style={styles.greeting}>
+                Welcome back, <Text style={styles.greetingName}>{user.name || user.login}</Text>
+              </Animated.Text>
             ) : null}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -614,11 +382,11 @@ const handlePushRepo = async (repoName: string, branchName: string) => {
           >
             <TouchableOpacity style={styles.repoCard} activeOpacity={0.7} onPress={() => setSelectedRepo(repo)}>
               <View style={styles.repoHeaderRow}>
-                 <Text style={styles.repoName}>{repo.name}</Text>
-                 <View style={[styles.originBadge, { borderColor: repo.originColor + '44' }]}>
-                   <MaterialCommunityIcons name={repo.originIcon} size={14} color={repo.originColor} style={{ marginRight: 4 }} />
-                   <Text style={[styles.originText, { color: repo.originColor }]}>{repo.originName}</Text>
-                 </View>
+                <Text style={styles.repoName}>{repo.name}</Text>
+                <View style={[styles.originBadge, { borderColor: repo.originColor + '44' }]}>
+                  <MaterialCommunityIcons name={repo.originIcon} size={14} color={repo.originColor} style={{ marginRight: 4 }} />
+                  <Text style={[styles.originText, { color: repo.originColor }]}>{repo.originName}</Text>
+                </View>
               </View>
 
               <View style={styles.metaRow}>
@@ -631,15 +399,28 @@ const handlePushRepo = async (repoName: string, branchName: string) => {
                   <Text style={styles.pathText}>{repo.status === 'clean' ? 'Ready' : 'Changes'}</Text>
                 </View>
               </View>
-              
+
               <View style={styles.cardFooter}>
-                 <MaterialCommunityIcons name="source-commit" size={14} color={Palette.textSecondary} style={{ marginRight: 6 }} />
-                 <Text style={styles.commitText}>{repo.lastCommit}</Text>
+                <MaterialCommunityIcons name="source-commit" size={14} color={Palette.textSecondary} style={{ marginRight: 6 }} />
+                <Text style={styles.commitText}>{repo.lastCommit}</Text>
               </View>
             </TouchableOpacity>
           </Animated.View>
         ))}
       </ScrollView>
+
+      {/* Background Blur Overlay when FAB is open */}
+      {isFabOpen && (
+        <Animated.View
+          entering={FadeIn.duration(300)}
+          exiting={FadeOut.duration(200)}
+          style={StyleSheet.absoluteFill}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsFabOpen(false)}>
+            <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
+          </Pressable>
+        </Animated.View>
+      )}
 
       {/* 4. FAB Menu [Matches Image UX] */}
       <View style={[styles.fabWrapper, { bottom: insets.bottom + 20 }]}>
@@ -688,6 +469,42 @@ const handlePushRepo = async (repoName: string, branchName: string) => {
         onClose={() => setShowProfile(false)}
         onCloneRepo={handleCloneRepo}
       />
+
+      {/* Remote Prompt Modal for P2P/Local repos */}
+      <Modal visible={!!remotePrompt} transparent={true} animationType="fade" onRequestClose={() => setRemotePrompt(null)}>
+        <View style={styles.modalOverlay}>
+          <Animated.View entering={FadeInUp.duration(300)} style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Set Cloud Remote URL</Text>
+            <Text style={[styles.sectionLabel, { padding: 0, marginTop: 10, textTransform: 'none', color: Palette.textSecondary }]}>
+              To {remotePrompt?.action} this repository, please configure a cloud remote (like a GitHub URL).
+            </Text>
+
+            <TextInput
+              style={[styles.input, { marginTop: 20 }]}
+              placeholder="https://github.com/user/project.git"
+              placeholderTextColor={Palette.textSecondary}
+              value={remotePromptUrl}
+              onChangeText={setRemotePromptUrl}
+              autoCapitalize="none"
+            />
+
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10 }}>
+              <TouchableOpacity onPress={() => { setRemotePrompt(null); setRemotePromptUrl(''); }} style={{ padding: 12, marginRight: 8 }}>
+                <Text style={{ color: Palette.textSecondary, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSetRemoteAndProceed}
+                style={{ backgroundColor: remotePromptUrl ? Palette.primary : Palette.surface, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, borderWidth: remotePromptUrl ? 0 : 1, borderColor: Palette.border }}
+                disabled={!remotePromptUrl.trim()}
+              >
+                <Text style={{ color: remotePromptUrl ? '#fff' : Palette.textSecondary, fontWeight: '800' }}>
+                  Save & {remotePrompt?.action === 'push' ? 'Push' : 'Pull'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -717,7 +534,7 @@ const styles = StyleSheet.create({
   p2pIconBg: { backgroundColor: 'rgba(255,255,255,0.2)', padding: 10, borderRadius: 14 },
   p2pTitle: { color: Palette.textOnAction, fontWeight: '700', fontSize: 16 },
   p2pSub: { color: Palette.textOnAction, fontSize: 12, opacity: 0.8 },
-  sectionLabel: { color: Palette.textSecondary, marginBottom: 16,padding:10, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
+  sectionLabel: { color: Palette.textSecondary, marginBottom: 16, padding: 10, fontSize: 12, letterSpacing: 1.5, fontWeight: 'bold' },
   repoCard: {
     backgroundColor: Palette.surface,
     padding: 20,
@@ -760,4 +577,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 12,
   },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: Palette.surface, borderRadius: 24, padding: 24, borderWidth: 1, borderColor: Palette.border },
+  modalTitle: { color: Palette.textPrimary, fontSize: 20, fontWeight: '800' },
+  input: { backgroundColor: Palette.background, borderWidth: 1, borderColor: Palette.border, borderRadius: 12, padding: 16, color: Palette.textPrimary },
 });

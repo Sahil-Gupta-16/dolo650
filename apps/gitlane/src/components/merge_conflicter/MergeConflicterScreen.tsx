@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView, Text, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, ScrollView, Text, TouchableOpacity, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette } from '../../../Theme';
 
@@ -15,7 +15,7 @@ import MOCK_DATA from './mock-conflicts.json';
 
 const CURRENT_BRANCH = 'main';
 
-export default function MergeConflicterScreen() {
+export default function MergeConflicterScreen({ onBack }: { onBack?: () => void }) {
     const insets = useSafeAreaInsets();
     const [files, setFiles] = useState<ConflictFile[]>(MOCK_DATA as ConflictFile[]);
     const [activeFileIndex, setActiveFileIndex] = useState(0);
@@ -88,7 +88,7 @@ export default function MergeConflicterScreen() {
                 currentBranch={CURRENT_BRANCH}
                 incomingBranch={incomingBranch}
                 safeAreaTop={insets.top}
-                onBack={() => console.log('back')}
+                onBack={onBack}
             />
 
             <ScrollView
@@ -180,8 +180,12 @@ export default function MergeConflicterScreen() {
                     <View style={styles.footerWrap}>
                         <StickyFooter
                             disabled={unresolvedCount > 0}
-                            onCancel={() => { }}
-                            onConfirm={() => { }}
+                            onCancel={() => onBack?.()}
+                            onConfirm={() => {
+                                Alert.alert("Merged Successfully", "All conflicts have been resolved and the merge is complete.", [
+                                    { text: "OK", onPress: () => onBack?.() }
+                                ]);
+                            }}
                         />
                     </View>
                 </View>
