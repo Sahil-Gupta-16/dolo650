@@ -1,0 +1,32 @@
+{
+  "name": "@repo/p2p",
+  "version": "0.0.1",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-native": "^0.73.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@react-native-community/netinfo": "^12.0.1",
+    "expo-camera": "^17.0.10",
+    "react-native-network-info": "^5.2.2",
+    "react-native-tcp-socket": "^6.4.1"
+  },
+  "peerDependencies": {
+    "isomorphic-git": "^1.0.0",
+    "react": "*",
+    "react-native": "*"
+  }
+}

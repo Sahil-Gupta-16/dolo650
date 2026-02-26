@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "square-erp-486808",
+  "private_key_id": "16d332187fa37dc19ed7664b3ae02509a41f1c8e",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDD7zhKnFNt3QUa\nxFHLpZIZ+iN2bP+iAv7QGfpnjdapjgEXwixSlGxxq/WM4RYHNwKb8tuvsmn+TFDr\nCNnQTGU7ipWL1IFz8r6C3s/edSTAkGrCNnlbSKEHcEXSjX1Q+zaGJK3hbD7tDbaw\nX6rMwzt3FaEzbS0oVxQ6+lZ9PO/LwNXLxJ0OAVjd+ZtHVzP6hUIFzC4pUgg7czLh\nGXqfAu6XA3g3fTw6SWw4nyirvZlWRqf3EfQqE8gQ0aoZzeDcmrYIh3Ed9MHke+fc\nNVIOGKiXc+q0HXSiMT+eaRqzC5GuouoVx32A/cGQgUqnKMDppE+CfOjOx2y7RwJo\nFDcL3WjzAgMBAAECggEACSggFf0guU4KDPXUzsVEMJ8HZRphYpWRHAQwgCbZcrqt\nSEEtwz1dgFh3wsw4IhydPqxiGPIDYxeJhpFJZTV5W6xaImQmq8R2fz48n7WAzCEK\niMqZppiusd7M3I5oFRfZkELmI/sItz3SwcwX6JJNMFrAx8izVOwVdphvKZvmgnKd\nFrD7IwPCRmeAdqe0e6OVm/LL5BlKWhn3eQZFqRUYkqPSTgn4sdsRUl1fMFw2BWXs\nvDqbrQJugpTePwkcfxIxPXN2a4r4DoJSLQ3fNnS28hCbZVGFROGQ03QcXMF2wF6j\npY/xtbEIBUmP2PujlHcqCSbks/HpVSj1FEu9oZRIpQKBgQD4QC3Rj08IHeSq43N/\nMuww56qHSdEPELfE6NaJPn6bntYNuyZd8s5a4DaKlsZF7PsmP6hrvee4FrBe1YaE\n4hk2ogMpUdGe4otYK7p6aDA+DVff7LxRZr/LEcJImWTyLikFeTLCJLKfgsGev6O1\nzrGC4NboZcaaIGjUB5CXo1wzjwKBgQDKDPioBRKUfM2oqv5T/Y7G+E49TBmhuSH5\nmoaBTxeRe4bQTwaPcCb8O+0X/mONnlPcJDvcuBrumJkAMUHjSS2wyuh5AQsUgfDi\n2Rd6/dy9lKwsk68JXwQapCfugAUgS341SgpFJLhFI2n5gia7P/lCU8EJBuDAPw5y\n6B1MTIdyXQKBgQC9FETRpBFR4VLVRcAmVabH6Otdd7+fdeBCPgWJKuxLo0Lt2mly\njQjW9ocUL5p8j+8KRtoElfPzpnRXBtMaSwthLSyzP/okxe/UDBpQOSLlYExZ5XnZ\nliTminQrz4mvW7Eq1hDvBfx2uaS3QMd0JiXVxWJqR3po0d6F/+0FUgtbyQKBgCEx\nDFAdtTWrYuWIYYtOpfvNopyzOaq1jP1CA0KOyaJeloD12nAJzn21InfElHoZPlF1\nqlfR7qqvasL7VIWP6e+XBaWLJFTUG8xIOXE87tw95iLUh/aUI0p1GRI2+aCahjse\n1J0TMSo6bRhN5yrvkXTx6U4gUR+DvE3oD5gPIlkJAoGAdEOyzhTqKHu1Acv1/6gK\ncXSajCkcFhYvamHn6KQ+SxIADLU5VuZpWeuhC19FZ4tVaJ/UQboi1KVZkgHjZHln\nNXa0IXDhbZmAYHRHF/ahtXf2qLOkmgX4/EbP+y6J7Y+bfO7CYvK3FcM3jxEdsh3v\n1JWeFsgs6/5aX4y25dgwrEk=\n-----END PRIVATE KEY-----\n",
+  "client_email": "fastlane-square-erp@square-erp-486808.iam.gserviceaccount.com",
+  "client_id": "118319269235352551158",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/fastlane-square-erp%40square-erp-486808.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}

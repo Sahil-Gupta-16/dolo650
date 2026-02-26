@@ -1,0 +1,78 @@
+default_platform(:android)
+
+platform :android do
+  desc "Build and upload to Google Play Internal track"
+  lane :internal do
+    # 1. Fetch the latest version code currently on the Play Store
+    # This prevents 'Version code already used' errors
+    begin
+      latest_version = google_play_track_version_codes(
+        track: "internal",
+        package_name: "com.gandhiva.squareerp"
+      ).max || 0
+    rescue
+      UI.important("Could not fetch version from Play Store, falling back to local.")
+      latest_version = get_version_code(app_folder_name: "../android/app")
+    end
+
+    new_version = latest_version + 20
+    
+    # 2. Increment the local build.gradle version
+    increment_version_code(
+      app_folder_name: "../android/app",
+      version_code: new_version
+    )
+    # 2b. Increment version code in app.json (Robust logic)
+    require 'json'
+    # PATHS RELATIVE TO FASTFILE (Deploy/fastlane/Fastfile)
+    # ../../app.json => app-erp/app.json
+    app_json_path = File.expand_path("../../app.json", File.dirname(__FILE__))
+    project_root = File.dirname(app_json_path)
+
+    if File.exist?(app_json_path)
+      UI.message("Updating versionCode in #{app_json_path} to #{new_version}")
+      json = JSON.parse(File.read(app_json_path))
+      
+      # Ensure the structure exists
+      json["expo"] ||= {}
+      json["expo"]["android"] ||= {}
+      json["expo"]["android"]["versionCode"] = new_version
+      
+      File.write(app_json_path, JSON.pretty_generate(json) + "\n")
+      UI.success("Updated app.json versionCode to #{new_version}")
+    else
+      UI.user_error!("Could not find app.json at #{app_json_path}")
+    end
+
+    # Run 'bun run sync' from the project root
+    Dir.chdir(project_root) do
+      UI.message("Running bun sync in #{Dir.pwd}")
+      sh("bun run sync")
+    end
+
+    # 3. Clean and Build the AAB
+    gradle(task: "clean", project_dir: "../android")
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      project_dir: "../android"
+    )
+
+    # 4. Upload to the Internal track
+    upload_to_play_store(
+      track: "internal",
+      release_status: "completed",
+      skip_upload_changelogs: true,
+      skip_upload_metadata: true,
+      skip_upload_screenshots: true
+    )
+
+    # 5. Git Automation (Optional but highly recommended)
+    # This commits the version bump so your repo stays in sync
+    # git_commit(
+    #   path: ["android/app/build.gradle"],
+    #   message: "chore: bump versionCode to #{new_version}"
+    # )
+    # add_git_tag(tag: "android/v#{new_version}")
+  end
+end
