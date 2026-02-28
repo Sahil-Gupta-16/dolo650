@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Switch, Modal } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { Palette } from '../../../Theme';
+import { Palette } from '@/constants/theme';
 
 export default function NewRepo({ visible, onClose, onCreate }: { visible?: boolean, onClose?: () => void, onCreate?: (name: string) => void }) {
   const [repoName, setRepoName] = useState('');

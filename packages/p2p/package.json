@@ -14,18 +14,16 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-native": "^0.73.0",
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@react-native-community/netinfo": "^12.0.1",
+    "@repo/gitlib": "workspace:*",
     "expo-camera": "^17.0.10",
     "react-native-network-info": "^5.2.2",
     "react-native-tcp-socket": "^6.4.1"
   },
   "peerDependencies": {
-    "isomorphic-git": "^1.0.0",
+    "react-native-libgit2": "^0.1.0",
     "react": "*",
     "react-native": "*"
   }

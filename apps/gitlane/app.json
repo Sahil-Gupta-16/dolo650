@@ -54,7 +54,8 @@
       ],
       [
         "expo-dev-client"
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

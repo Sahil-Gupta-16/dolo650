@@ -190,6 +190,98 @@ export async function rerunWorkflow(
     if (!res.ok) throw new Error(`Re-run failed: ${res.status}`);
 }
 
+// ─── GitHub API helpers: repos, orgs, PRs, issues, releases ─────────────────
+
+export async function fetchCollaborators(
+    token: string,
+    repoFullName: string,
+): Promise<any[]> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/collaborators`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+    return res.json();
+}
+
+export async function fetchOrgMembers(
+    token: string,
+    org: string,
+): Promise<any[]> {
+    const res = await fetch(
+        `https://api.github.com/orgs/${org}/members`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+    return res.json();
+}
+
+export async function fetchPullRequests(
+    token: string,
+    repoFullName: string,
+    state: 'open' | 'closed' | 'all' = 'open',
+    perPage = 30,
+): Promise<any[]> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/pulls?state=${state}&per_page=${perPage}`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+    return res.json();
+}
+
+export async function fetchIssues(
+    token: string,
+    repoFullName: string,
+    state: 'open' | 'closed' | 'all' = 'open',
+    perPage = 30,
+): Promise<any[]> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/issues?state=${state}&per_page=${perPage}`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+    return res.json();
+}
+
+export async function fetchReleases(
+    token: string,
+    repoFullName: string,
+    perPage = 30,
+): Promise<any[]> {
+    const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/releases?per_page=${perPage}`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github.v3+json',
+            },
+        },
+    );
+    if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+    return res.json();
+}
+
 /**
  * Manual token exchange — GitHub does not support PKCE on the token endpoint
  * so we must POST client_secret ourselves. Keys come from EXPO_PUBLIC_ env vars

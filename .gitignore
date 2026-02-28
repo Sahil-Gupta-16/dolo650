@@ -21,6 +21,16 @@ android/
 *.tsbuildinfo
 dist/
 build/
+build-*/
+
+# Native build outputs
+build-arm64-v8a/
+build-x86_64/
+
+# Log files
+ts_errors.txt
+ts_errors_utf8.txt
+*.log
 
 # Environment
 .env.local

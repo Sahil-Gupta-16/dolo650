@@ -24,7 +24,7 @@ import {
     getStoredToken,
 } from '@repo/auth';
 import { saveRepos, loadRepos, clearRepos } from '@/lib/db';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 
 // ─── helpers ──────────────────────────────────────────────────────────────
 

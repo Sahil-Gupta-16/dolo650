@@ -1,0 +1,41 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "workspaces": {
+    "apps/gitlane": {
+      "entry": [
+        "src/app/**/*.tsx",
+        "app.json"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "src/**/*.tsx"
+      ]
+    },
+    "packages/*": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    }
+  },
+  "ignore": [
+    "node_modules",
+    ".expo",
+    "android",
+    "ios",
+    "dist",
+    "build",
+    "scripts"
+  ],
+  "ignoreDependencies": [
+    "expo-updates",
+    "expo-camera",
+    "@expo/config-plugins",
+    "expo-file-system"
+  ],
+  "ignoreBinaries": [
+    "tsc"
+  ]
+}

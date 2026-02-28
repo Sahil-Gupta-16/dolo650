@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 
 import ChangesTab from './changescomp';
 import FolderStructureTab from './foldercomp';
@@ -67,7 +67,7 @@ export default function FolderScreen({
 
   const loadLatestCommit = async () => {
     try {
-      const history = await log({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
+      const history = await log({ dir: repoData.dir, depth: 1 });
       if (history && history.length > 0) {
         const c = history[0];
         setLatestCommit({
@@ -84,9 +84,9 @@ export default function FolderScreen({
 
   const loadBranches = async () => {
     try {
-      const cur = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
+      const cur = await branchCurrent({ dir: repoData.dir });
       if (cur) setCurrentBranch(cur);
-      const list = await branchList({ fs: repoData.fs, dir: repoData.dir });
+      const list = await branchList({ dir: repoData.dir });
       if (list.length === 0) {
         setBranches([cur || repo.branch || 'main']);
       } else {
@@ -100,7 +100,7 @@ export default function FolderScreen({
   const handleCheckout = async (b: string) => {
     try {
       setIsLoadingBranch(true);
-      await checkout({ fs: repoData.fs, dir: repoData.dir, ref: b });
+      await checkout({ dir: repoData.dir, ref: b });
       await loadBranches();
       setBranchModalVisible(false);
     } catch (e: any) {
@@ -140,16 +140,15 @@ export default function FolderScreen({
         await repoData.fs.writeFile(`${repoData.dir}/README.md`, `# ${name}\n\nThis is a brand new, empty branch.`);
 
         // 5. Stage & Commit it
-        await add({ fs: repoData.fs, dir: repoData.dir, filepath: 'README.md' });
+        await add({ dir: repoData.dir, filepath: 'README.md' });
         await commit({
-          fs: repoData.fs,
           dir: repoData.dir,
           message: `Initial commit on ${name}`,
           author: { name: 'gitlane', email: 'test@gitlane.dev' }
         });
 
       } else {
-        await branchCreate({ fs: repoData.fs, dir: repoData.dir, name: name.trim(), checkout: true });
+        await branchCreate({ dir: repoData.dir, name: name.trim(), checkout: true });
       }
 
       await loadBranches();
@@ -249,7 +248,7 @@ export default function FolderScreen({
           <GitLogTab key={`log-${currentBranch}`} repo={repoData} />
         )}
         {activeTab === 'Merge' && (
-          <MergeTab key={`merge-${currentBranch}`} repo={repoData} onCommit={onCommit} />
+          <MergeTab key={`merge-${currentBranch}`} repo={repoData} />
         )}
       </View>
 

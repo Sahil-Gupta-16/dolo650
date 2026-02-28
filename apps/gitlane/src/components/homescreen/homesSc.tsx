@@ -4,12 +4,12 @@ import { BlurView } from 'expo-blur';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut, FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 
 import { createRepo, getRepo, listRepos, deleteRepo } from '@repo/repo-fs';
-import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log as gitLog } from '@repo/gitlib';
+import { clone, pullWithConflictDetection, add, commit, push, init, branchCurrent, statusMatrix, log as gitLog, ConflictFile, listRemotes, addRemote, getConfig } from '@repo/gitlib';
+import { useRouter } from 'expo-router';
 import { getStoredToken, getStoredUser, GitHubUser } from '@repo/auth';
-import * as git from 'isomorphic-git';
 
 function timeAgo(date: Date) {
   const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
@@ -42,6 +42,7 @@ import FolderScreen from '../folderstruct/folderscreen';
 
 export default function GitLaneHome() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [repos, setRepos] = useState<any[]>([]);
@@ -77,7 +78,7 @@ export default function GitLaneHome() {
 
             // Branch
             try {
-              const current = await branchCurrent({ fs: repoData.fs, dir: repoData.dir });
+              const current = await branchCurrent({ dir: repoData.dir });
               if (current) branch = current;
             } catch (e) {
               // Ignore if HEAD not found or empty repo
@@ -85,7 +86,7 @@ export default function GitLaneHome() {
 
             // Commits
             try {
-              const history = await gitLog({ fs: repoData.fs, dir: repoData.dir, depth: 1 });
+              const history = await gitLog({ dir: repoData.dir, depth: 1 });
               if (history && history.length > 0) {
                 lastCommit = timeAgo(new Date(history[0].commit.author.timestamp * 1000));
               }
@@ -95,7 +96,7 @@ export default function GitLaneHome() {
 
             // Status (Clean/Modified)
             try {
-              const matrix = await statusMatrix({ fs: repoData.fs, dir: repoData.dir });
+              const matrix = await statusMatrix({ dir: repoData.dir });
               isClean = !matrix.some((row) => {
                 const head = row[1], workdir = row[2], stage = row[3];
                 return head !== workdir || head !== stage;
@@ -107,7 +108,7 @@ export default function GitLaneHome() {
 
             // Origin Type
             try {
-              const remoteUrl = await git.getConfig({ fs: repoData.fs, dir: repoData.dir, path: 'remote.origin.url' });
+              const remoteUrl = await getConfig({ dir: repoData.dir, path: 'remote.origin.url' });
               if (remoteUrl) {
                 if (remoteUrl.includes('github.com')) {
                   originType = 'github';
@@ -159,7 +160,7 @@ export default function GitLaneHome() {
   const handleCreateRepo = async (name: string) => {
     try {
       const repo = createRepo(name);
-      await init({ fs: repo.fs, dir: repo.dir, defaultBranch: 'main' });
+      await init({ dir: repo.dir, defaultBranch: 'main' });
       await loadRepos();
     } catch (e) {
       console.error(e);
@@ -174,10 +175,9 @@ export default function GitLaneHome() {
       const repo = createRepo(name);
       const token = await getStoredToken();
       await clone({
-        fs: repo.fs,
         dir: repo.dir,
         url,
-        ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {}),
+        ...(token ? { token } : {}),
       });
       loadRepos();
     } catch (e) {
@@ -189,8 +189,8 @@ export default function GitLaneHome() {
   const handleCommitRepo = async (repoName: string, message: string) => {
     try {
       const repo = getRepo(repoName);
+      await add({ dir: repo.dir });
       await commit({
-        fs: repo.fs,
         dir: repo.dir,
         message,
         author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
@@ -204,7 +204,7 @@ export default function GitLaneHome() {
   const handlePushRepo = async (repoName: string, branchName: string) => {
     try {
       const repo = getRepo(repoName);
-      const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+      const remotes = await listRemotes({ dir: repo.dir });
 
       if (remotes.length === 0) {
         setRemotePrompt({ repoName, branchName, action: 'push' });
@@ -214,13 +214,12 @@ export default function GitLaneHome() {
       const token = await getStoredToken();
       if (!token) throw new Error("Not logged in to GitHub!");
 
-      Alert.alert('Pushing...', `Pushing branch '${branchName}' to ${remotes[0].remote}`);
+      Alert.alert('Pushing...', `Pushing branch '${branchName}' to ${remotes[0]}`);
 
       await push({
-        fs: repo.fs,
         dir: repo.dir,
         branch: branchName,
-        onAuth: () => ({ username: token, password: 'x-oauth-basic' })
+        token,
       });
 
       Alert.alert('Success', `Successfully pushed branch '${branchName}'!`);
@@ -233,7 +232,7 @@ export default function GitLaneHome() {
   const handlePullRepo = async (repoName: string, branchName: string) => {
     try {
       const repo = getRepo(repoName);
-      const remotes = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+      const remotes = await listRemotes({ dir: repo.dir });
 
       if (remotes.length === 0) {
         setRemotePrompt({ repoName, branchName, action: 'pull' });
@@ -242,17 +241,22 @@ export default function GitLaneHome() {
 
       const token = await getStoredToken();
 
-      Alert.alert('Pulling...', `Pulling branch '${branchName}' from ${remotes[0].remote}`);
+      Alert.alert('Pulling...', `Pulling branch '${branchName}' from ${remotes[0]}`);
 
       const res = await pullWithConflictDetection({
-        fs: repo.fs,
         dir: repo.dir,
         ref: branchName,
         author: { name: user?.name || user?.login || 'gitlane', email: `${user?.login || 'test'}@gitlane.dev` },
-        ...(token ? { onAuth: () => ({ username: token, password: 'x-oauth-basic' }) } : {})
+        ...(token ? { token } : {})
       });
       if (res.status === 'conflict') {
-        Alert.alert('Merge Conflict Detected!', `Conflicts were found during pull. Please navigate to the 'Merge' tab to resolve them.`);
+        Alert.alert(
+          'Merge Conflicts Detected',
+          `${res.files?.length || 'Multiple'} file(s) have conflicts. Go to the Merge tab to resolve them.`,
+          [
+            { text: 'OK', style: 'default' }
+          ]
+        );
       } else {
         Alert.alert('Success', `Successfully pulled branch '${branchName}'!`);
       }
@@ -268,7 +272,7 @@ export default function GitLaneHome() {
     try {
       const { repoName, branchName, action } = remotePrompt;
       const repo = getRepo(repoName);
-      await git.addRemote({ fs: repo.fs, dir: repo.dir, remote: 'origin', url: remotePromptUrl.trim() });
+      await addRemote({ dir: repo.dir, name: 'origin', url: remotePromptUrl.trim() });
 
       const currentAction = action;
       setRemotePrompt(null);

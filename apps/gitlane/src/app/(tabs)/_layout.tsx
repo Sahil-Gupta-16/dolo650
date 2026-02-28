@@ -15,10 +15,6 @@ const Palette = {
 function TabBarIcon({ name, focused }: { name: string; focused: boolean }) {
   const icons: Record<string, string> = {
     index: '⌂',
-    'git-test': '⑂',
-    'p2p-test': '📡',
-    'merge-test': '🔀',
-    'conflict': '⚠️',
   };
   return (
     <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.6 }}>
@@ -56,18 +52,6 @@ export default function TabLayout() {
           tabBarIcon: ({ focused }) => <TabBarIcon name="index" focused={focused} />,
         }}
       />
-      <Tabs.Screen
-        name="tools"
-        options={{
-          title: 'Dev Tools',
-          tabBarIcon: ({ focused }) => <TabBarIcon name="tools" focused={focused} />,
-        }}
-      />
-      <Tabs.Screen name="github-profile" options={{ href: null }} />
-      <Tabs.Screen name="git-test" options={{ href: null }} />
-      <Tabs.Screen name="p2p-test" options={{ href: null }} />
-      <Tabs.Screen name="merge-test" options={{ href: null }} />
-      <Tabs.Screen name="conflict" options={{ href: null }} />
     </Tabs>
   );
 }

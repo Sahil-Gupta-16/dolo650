@@ -1,12 +1,8 @@
-import '@/global';
-
 import React from 'react';
 import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { Stack } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
 
 const GitLaneTheme = {
   ...DarkTheme,
@@ -26,7 +22,6 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={GitLaneTheme}>
         <StatusBar style="light" />
-        <AnimatedSplashOverlay />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
         </Stack>

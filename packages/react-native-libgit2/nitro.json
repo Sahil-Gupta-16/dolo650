@@ -1,0 +1,23 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": [
+    "libgit2"
+  ],
+  "ios": {
+    "iosModuleName": "Libgit2"
+  },
+  "android": {
+    "androidNamespace": [
+      "libgit2"
+    ],
+    "androidCxxLibName": "Libgit2"
+  },
+  "autolinking": {
+    "Libgit2": {
+      "cpp": "HybridLibgit2"
+    }
+  },
+  "ignorePaths": [
+    "**/node_modules"
+  ]
+}

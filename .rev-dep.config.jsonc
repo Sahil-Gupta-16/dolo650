@@ -1,0 +1,201 @@
+{
+  "configVersion": "1.5",
+  "$schema": "https://github.com/jayu/rev-dep/blob/master/config-schema/1.5.schema.json?raw=true",
+  "ignoreFiles": ["**/*.config.js", "**/*.config.ts", "**/scripts/**"],
+  "rules": [
+    {
+      "path": ".",
+      "moduleBoundaries": [
+        {
+          "name": "packages",
+          "pattern": "packages/**/*",
+          "allow": [
+            "packages/**/*"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "apps/gitlane",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/app/_layout.tsx", "src/app/**/*.tsx", "withAndroidSigning.js", "src/app/oauthredirect.tsx"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": false
+      },
+      "missingNodeModulesDetection": {
+        "enabled": false
+      },
+      "unusedExportsDetection": {
+        "enabled": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": false
+      }
+    },
+    {
+      "path": "packages/auth",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": true
+      },
+      "missingNodeModulesDetection": {
+        "enabled": true,
+        "excludeModules": ["react", "react-native"]
+      },
+      "unusedExportsDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": true,
+        "ignoreImports": ["react", "react-native"]
+      }
+    },
+    {
+      "path": "packages/gitlib",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": true
+      },
+      "missingNodeModulesDetection": {
+        "enabled": true,
+        "excludeModules": ["react-native-nitro-modules"]
+      },
+      "unusedExportsDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": false
+      }
+    },
+    {
+      "path": "packages/p2p",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": true
+      },
+      "missingNodeModulesDetection": {
+        "enabled": true,
+        "excludeModules": ["react", "react-native", "react-native-libgit2", "react-native-nitro-modules"]
+      },
+      "unusedExportsDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": true,
+        "ignoreImports": ["react", "react-native", "react-native-libgit2"]
+      }
+    },
+    {
+      "path": "packages/react-native-libgit2",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": false
+      },
+      "missingNodeModulesDetection": {
+        "enabled": false
+      },
+      "unusedExportsDetection": {
+        "enabled": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": false
+      }
+    },
+    {
+      "path": "packages/repo-fs",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": true
+      },
+      "missingNodeModulesDetection": {
+        "enabled": false
+      },
+      "unusedExportsDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": false
+      }
+    },
+    {
+      "path": "packages/types",
+      "circularImportsDetection": {
+        "enabled": true,
+        "ignoreTypeImports": true
+      },
+      "orphanFilesDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "autofix": false
+      },
+      "unusedNodeModulesDetection": {
+        "enabled": true
+      },
+      "missingNodeModulesDetection": {
+        "enabled": false
+      },
+      "unusedExportsDetection": {
+        "enabled": true,
+        "validEntryPoints": ["src/index.ts"],
+        "ignoreTypeExports": true,
+        "autofix": false
+      },
+      "unresolvedImportsDetection": {
+        "enabled": false
+      }
+    }
+  ]
+}

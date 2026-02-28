@@ -3,11 +3,10 @@ import { View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, ActivityIn
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import QRCode from 'react-native-qrcode-svg';
-import { Palette } from '../../../Theme';
+import { Palette } from '@/constants/theme';
 import { listRepos, getRepo, createRepo } from '@repo/repo-fs';
-import { clone } from '@repo/gitlib';
+import { clone, branchCurrent, listRemotes } from '@repo/gitlib';
 import { startHosting, useScanSession, HostResult } from '@repo/p2p';
-import * as git from 'isomorphic-git';
 
 type RepoInfo = {
   name: string;
@@ -88,7 +87,7 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
         dirNames.map(async (name) => {
           try {
             const repo = getRepo(name);
-            const branch = await git.currentBranch({ fs: repo.fs, dir: repo.dir, fullname: false });
+            const branch = await branchCurrent({ dir: repo.dir });
             return { name, branch: branch || 'main' };
           } catch {
             return { name, branch: 'main' };
@@ -111,7 +110,7 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
     
     try {
       const repo = getRepo(repoName);
-      const r = await startHosting({ git, fs: repo.fs, dir: repo.dir, name: repoName });
+      const r = await startHosting({ dir: repo.dir, name: repoName });
       stopRef.current = r.stop;
       setHostResult(r);
       log(`Hosting at ${r.url}`);
@@ -136,11 +135,11 @@ export default function P2PSharing({ visible, onClose, onRepoCloned }: {
       const repo = createRepo(repoName);
             
             
-      await clone({ fs: repo.fs, dir: repo.dir, url });
+      await clone({ dir: repo.dir, url });
       
             
       // Check what remotes exist after clone
-            const remotesAfterClone = await git.listRemotes({ fs: repo.fs, dir: repo.dir });
+            const remotesAfterClone = await listRemotes({ dir: repo.dir });
             log(`Remotes after clone: ${remotesAfterClone.length > 0 ? remotesAfterClone.map((r: any) => `${r.remote}=${r.url}`).join(', ') : 'NONE'}`);
       
       // For now, KEEP the remote so push/pull works while server is running

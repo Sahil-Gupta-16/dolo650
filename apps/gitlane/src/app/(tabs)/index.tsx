@@ -1,11 +1,12 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 // Importing your specific components and constants
 import GitLaneHome from '@/components/homescreen/homesSc';
 import { MaxContentWidth } from '@/constants/theme';
+import { Libgit2 } from 'react-native-libgit2'
 
 // We use your custom Palette for the background to avoid a white flash
 const Palette = {
@@ -13,6 +14,11 @@ const Palette = {
 };
 
 export default function HomeScreen() {
+  
+
+// Get version
+  const version = Libgit2.version()
+  console.log(version)
   return (
     <View style={styles.container}>
       {/* Ensures the status bar icons (time, battery) are light-colored */}

@@ -2,19 +2,23 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { Palette } from '../../../Theme';
+import { Palette } from '@/constants/theme';
 
 export default function ImportRepo({ visible, onClose, onClone }: { visible?: boolean, onClose?: () => void, onClone?: (url: string) => void }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const handleClone = async () => {
     if (url && onClone) {
       setBusy(true);
+      setError('');
       try {
         await onClone(url);
         setUrl('');
         if (onClose) onClose();
+      } catch (e: any) {
+        setError(e?.message || String(e));
       } finally {
         setBusy(false);
       }
@@ -47,6 +51,8 @@ export default function ImportRepo({ visible, onClose, onClone }: { visible?: bo
             autoCorrect={false}
             editable={!busy}
           />
+
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <TouchableOpacity style={styles.primaryButton} onPress={handleClone} disabled={busy}>
             {busy ? (
@@ -81,4 +87,5 @@ const styles = StyleSheet.create({
   },
   primaryButton: { backgroundColor: Palette.primary, borderRadius: 14, padding: 18, alignItems: 'center' },
   buttonText: { color: Palette.textOnAction, fontSize: 16, fontWeight: '700' },
+  errorText: { color: '#ff6b6b', fontSize: 14, marginBottom: 16, textAlign: 'center' },
 });

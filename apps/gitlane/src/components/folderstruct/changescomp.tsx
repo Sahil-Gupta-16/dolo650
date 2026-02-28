@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator,
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Swipeable } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 import { statusMatrix, add, remove, resetIndex } from '@repo/gitlib';
 
 type ChangeFile = { id: string; name: string; status: string; added: number; removed: number; path: string; color: string; head: number; };
@@ -82,7 +82,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
   const fetchChanges = useCallback(async () => {
     try {
-      const matrix = await statusMatrix({ fs: repo.fs, dir: repo.dir });
+      const matrix = await statusMatrix({ dir: repo.dir });
       const changes: ChangeFile[] = [];
       matrix.forEach((row, i) => {
         const [filepath, head, workdir, stage] = row;
@@ -128,7 +128,7 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
 
   const handleStage = async (filepath: string) => {
     try {
-      await add({ fs: repo.fs, dir: repo.dir, filepath });
+      await add({ dir: repo.dir, filepath });
       setExplicitlyUnstaged(prev => {
         const next = new Set(prev);
         next.delete(filepath);
@@ -141,9 +141,9 @@ export default function ChangesTab({ repo, onCommit }: { repo: any, onCommit?: (
   const handleUnstage = async (filepath: string, headStatus: number) => {
     try {
       if (headStatus === 0) {
-        await remove({ fs: repo.fs, dir: repo.dir, filepath });
+        await remove({ dir: repo.dir, filepath });
       } else {
-        await resetIndex({ fs: repo.fs, dir: repo.dir, filepath });
+        await resetIndex({ dir: repo.dir, filepath });
       }
       setExplicitlyUnstaged(prev => new Set(prev).add(filepath));
       await fetchChanges();

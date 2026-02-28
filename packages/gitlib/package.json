@@ -17,6 +17,6 @@
     "typescript": "^5.7.0"
   },
   "dependencies": {
-    "isomorphic-git": "^1.37.1"
+    "react-native-libgit2": "^0.1.0"
   }
 }

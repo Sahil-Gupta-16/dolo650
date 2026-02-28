@@ -13,10 +13,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "expo-file-system": "~55.0.8"
+  },
   "devDependencies": {
     "typescript": "^5.7.0"
-  },
-  "peerDependencies": {
-    "expo-file-system": "*"
   }
 }

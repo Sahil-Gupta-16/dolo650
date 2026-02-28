@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 import { log } from '@repo/gitlib';
 
 function timeAgo(date: Date) {
@@ -37,7 +37,7 @@ export default function GitLogTab({ repo }: { repo: any }) {
     let isMounted = true;
     const fetchLog = async () => {
       try {
-        const history = await log({ fs: repo.fs, dir: repo.dir, depth: 999999, ref: repo.branch });
+        const history = await log({ dir: repo.dir, depth: 999999, ref: repo.branch });
         
         const parsedLogs = history.map((c: any) => {
           const t = new Date(c.commit.author.timestamp * 1000);

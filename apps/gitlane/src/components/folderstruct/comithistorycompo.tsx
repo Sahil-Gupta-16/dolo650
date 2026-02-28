@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { Palette, Typography } from '../../../Theme';
+import { Palette, Typography } from '@/constants/theme';
 import { log } from '@repo/gitlib';
 
 function timeAgo(date: Date) {
@@ -30,8 +30,8 @@ export default function CommitHistoryTab({ repo }: { repo: any }) {
     let isMounted = true;
     const fetchCommits = async () => {
       try {
-        const history = await log({ fs: repo.fs, dir: repo.dir, depth: 999999, ref: repo.branch });
-        const mapped: CommitItem[] = history.map((c, index) => ({
+        const history = await log({ dir: repo.dir, depth: 999999, ref: repo.branch });
+        const mapped: CommitItem[] = history.map((c: any, index: number) => ({
           id: c.oid,
           msg: c.commit.message,
           author: c.commit.author.name,

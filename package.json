@@ -4,17 +4,20 @@
   "scripts": {
     "dev": "bun run --cwd apps/gitlane dev",
     "build": "bun run --cwd apps/gitlane build",
-    "check": "bun run --cwd packages/p2p typecheck && bun run --cwd packages/myTypes typecheck && bun run --cwd packages/gitlib typecheck && bun run --cwd packages/repo-fs typecheck && bun run --cwd packages/auth typecheck && bun run --cwd apps/gitlane typecheck",
-    "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules"
+    "check": "bun run --cwd packages/p2p typecheck && bun run --cwd packages/gitlib typecheck && bun run --cwd packages/repo-fs typecheck && bun run --cwd packages/auth typecheck && bun run --cwd packages/types typecheck && cd apps/gitlane && bun run typecheck",
+    "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules",
+    "knip": "knip",
+    "rev-dep": "rev-dep config run",
+    "rev-dep:list": "rev-dep config run --list-all-issues"
   },
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "version": "1.0.0",
-  "dependencies": {
-    "expo": "~55.0.0-preview.12",
-    "react": "19.2.0",
-    "react-native": "0.83.2"
+  "dependencies": {},
+  "devDependencies": {
+    "knip": "^5.85.0",
+    "rev-dep": "^2.9.1"
   }
 }

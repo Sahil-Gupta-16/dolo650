@@ -1,27 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown, FadeInUp, FadeOutDown } from 'react-native-reanimated';
-import { Palette, Typography } from '../../../Theme';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { Palette, Typography } from '@/constants/theme';
 import FileViewer from './fileviewer';
-import CodeEditor from '../codeeditor_nikhil/editor';
-import { log } from '@repo/gitlib';
-
-function timeAgo(date: Date) {
-  const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
-  let interval = seconds / 31536000;
-  if (interval > 1) return Math.floor(interval) + "y ago";
-  interval = seconds / 2592000;
-  if (interval > 1) return Math.floor(interval) + "mo ago";
-  interval = seconds / 86400;
-  if (interval > 1) return Math.floor(interval) + "d ago";
-  interval = seconds / 3600;
-  if (interval > 1) return Math.floor(interval) + "h ago";
-  interval = seconds / 60;
-  if (interval > 1) return Math.floor(interval) + "m ago";
-  return Math.floor(seconds) + "s ago";
-}
 
 type FileItem = { id: string; name: string; isDir: boolean; size?: string; icon: string; subtitle: string; path: string };
 
@@ -31,10 +14,6 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-
-  // Editor state
-  const [showMenu, setShowMenu] = useState(false);
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -52,7 +31,6 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             const stat = await repo.fs.stat(`${repo.dir}/${itemPath}`);
             const isDir = stat.type === 'dir' || stat.isDirectory();
 
-            // Fast subtitle without git lookup for instant loading
             let subtitle = isDir ? 'Folder' : 'File';
 
             loadedItems.push({
@@ -69,7 +47,6 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
           }
         }
 
-        // Sort: folders first, then by name
         loadedItems.sort((a, b) => {
           if (a.isDir && !b.isDir) return -1;
           if (!a.isDir && b.isDir) return 1;
@@ -88,21 +65,20 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
       }
     };
 
-    if (!selectedFile && !isEditorOpen) {
+    if (!selectedFile) {
       fetchDir();
     }
 
     return () => { isMounted = false; };
-  }, [repo, currentPath, selectedFile, isEditorOpen]);
+  }, [repo, currentPath, selectedFile]);
 
-  if (isEditorOpen || selectedFile) {
-    const editPath = selectedFile || "";
+  if (selectedFile) {
     return (
-      <Modal visible={true} animationType="slide" transparent={false} onRequestClose={() => { setIsEditorOpen(false); setSelectedFile(null); }}>
-        <View style={{ flex: 1, backgroundColor: Palette.background, paddingTop: Math.max(insets.top, 10), paddingBottom: insets.bottom }}>
-          <CodeEditor repo={repo} filePath={editPath} currentPath={currentPath} mode="edit" onBack={() => { setIsEditorOpen(false); setSelectedFile(null); }} />
-        </View>
-      </Modal>
+      <FileViewer
+        repo={repo}
+        filePath={selectedFile}
+        onBack={() => setSelectedFile(null)}
+      />
     );
   }
 
@@ -124,25 +100,6 @@ export default function FolderStructureTab({ repo }: { repo: any }) {
             {repo.name} {currentPath ? `/ ${currentPath}` : '/'}
           </Text>
         </TouchableOpacity>
-
-        <View style={{ position: 'relative' }}>
-          <TouchableOpacity onPress={() => setShowMenu(!showMenu)}>
-            <MaterialCommunityIcons name="dots-vertical" size={24} color={Palette.textSecondary} />
-          </TouchableOpacity>
-
-          {showMenu && (
-            <Animated.View entering={FadeInUp.duration(200)} exiting={FadeOutDown.duration(200)} style={styles.dropdownMenu}>
-              <TouchableOpacity style={styles.dropdownMenuItem} onPress={() => { setShowMenu(false); setSelectedFile(''); setIsEditorOpen(true); }}>
-                <MaterialCommunityIcons name="plus" size={20} color={Palette.textPrimary} style={{ marginRight: 12 }} />
-                <Text style={styles.dropdownMenuText}>New File</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.dropdownMenuItem, !selectedFile && !currentPath ? { opacity: 0.5 } : null]} disabled={!selectedFile && !currentPath} onPress={() => { setShowMenu(false); setIsEditorOpen(true); }}>
-                <MaterialCommunityIcons name="xml" size={20} color={Palette.textPrimary} style={{ marginRight: 12 }} />
-                <Text style={styles.dropdownMenuText}>Open in Code Editor</Text>
-              </TouchableOpacity>
-            </Animated.View>
-          )}
-        </View>
       </View>
 
       <Text style={styles.statusOverview}>{items.length} items</Text>
@@ -201,8 +158,4 @@ const styles = StyleSheet.create({
   emptyState: { padding: 40, alignItems: 'center', justifyContent: 'center' },
   emptyStateText: { color: Palette.textSecondary, fontSize: 16, fontWeight: '600', marginTop: 16 },
   emptyStateSub: { color: Palette.textSecondary, fontSize: 13, opacity: 0.7, marginTop: 4 },
-
-  dropdownMenu: { position: 'absolute', top: 32, right: 0, backgroundColor: Palette.surface, borderRadius: 16, borderWidth: 1, borderColor: Palette.border, minWidth: 220, padding: 8, elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 12 },
-  dropdownMenuItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 10 },
-  dropdownMenuText: { color: Palette.textPrimary, fontSize: 15, fontWeight: '600' },
 });

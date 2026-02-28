@@ -17,14 +17,17 @@
       "@repo/gitlib": [
         "../../packages/gitlib/src"
       ],
-      "@repo/my-types": [
-        "../../packages/myTypes/src"
-      ],
       "@repo/p2p": [
         "../../packages/p2p/src"
       ],
       "@repo/repo-fs": [
         "../../packages/repo-fs/src"
+      ],
+      "@repo/auth": [
+        "../../packages/auth/src"
+      ],
+      "@repo/types": [
+        "../../packages/types/src"
       ]
     }
   },
@@ -34,7 +37,9 @@
     "**/*.js",
     "**/*.jsx",
     ".expo/types/**/*.ts",
-    "expo-env.d.ts"
+    "expo-env.d.ts",
+    "../../packages/*/src/**/*.ts",
+    "../../packages/*/src/**/*.tsx"
   ],
   "exclude": [
     "node_modules"
